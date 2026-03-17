@@ -1,4 +1,13 @@
 .env
 bin/
-coverage.out
 pkg/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+*.coverprofile
+profile.cov
