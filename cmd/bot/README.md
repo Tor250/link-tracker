@@ -49,6 +49,5 @@ make build_bot
 
 ## Тесты
 ```bash
-go test ./... -v -race
-go test ./... -coverprofile=coverage.out
+make test
 ```

@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"link-tracker/cmd/bot/config"
+	"link-tracker/internal/infrastructure/config"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

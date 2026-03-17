@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"link-tracker/cmd/bot/handler"
+	"link-tracker/internal/application/handler"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"
 
@@ -17,15 +17,9 @@ type MockBot struct {
 	SentMessages []tgbotapi.MessageConfig
 }
 
-func (m *MockBot) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
-	if msg, ok := c.(tgbotapi.MessageConfig); ok {
-		m.SentMessages = append(m.SentMessages, msg)
-	}
-	return tgbotapi.Message{}, nil
-}
-
-func (m *MockBot) Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error) {
-	return &tgbotapi.APIResponse{Ok: true}, nil
+func (m *MockBot) SendMessage(chatID int64, text string, replyTo int) error {
+	m.SentMessages = append(m.SentMessages, tgbotapi.NewMessage(chatID, text))
+	return nil
 }
 
 var _ telegram.BotAPI = (*MockBot)(nil)

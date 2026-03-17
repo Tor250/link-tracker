@@ -6,8 +6,8 @@ import (
 	"os"
 	"os/signal"
 
-	"link-tracker/cmd/bot/config"
-	"link-tracker/cmd/bot/handler"
+	"link-tracker/internal/application/handler"
+	"link-tracker/internal/infrastructure/config"
 	"link-tracker/internal/infrastructure/logger"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"

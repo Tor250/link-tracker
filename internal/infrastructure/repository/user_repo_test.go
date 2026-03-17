@@ -33,7 +33,7 @@ func TestInMemoryUserRepo_GetNotFound(t *testing.T) {
 	repo := repository.NewInMemoryUserRepo()
 	ctx := context.Background()
 	user, err := repo.Get(ctx, 999)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, repository.ErrUserNotFound)
 	assert.Nil(t, user)
 }
 

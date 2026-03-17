@@ -7,23 +7,22 @@ import (
 // Интерфейс для работы с Telegram Bot API
 // Для тестируемости (можно подменить мок-объектом)
 type BotAPI interface {
-	Send(c tgbotapi.Chattable) (tgbotapi.Message, error)
-	Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error)
+	SendMessage(chatID int64, text string, replyTo int) error
 }
 
 // Обёртка над tgbotapi.BotAPI для совместимости
 type BotWrapper struct {
-	*tgbotapi.BotAPI
+	api *tgbotapi.BotAPI
 }
 
 func NewBotWrapper(bot *tgbotapi.BotAPI) *BotWrapper {
-	return &BotWrapper{BotAPI: bot}
+	return &BotWrapper{api: bot}
 }
 
-func (w *BotWrapper) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
-	return w.BotAPI.Send(c)
-}
+func (w *BotWrapper) SendMessage(chatID int64, text string, replyTo int) error {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ReplyToMessageID = replyTo
 
-func (w *BotWrapper) Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error) {
-	return w.BotAPI.Request(c)
+	_, err := w.api.Send(msg)
+	return err
 }

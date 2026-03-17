@@ -2,15 +2,17 @@ package repository
 
 import (
 	"context"
-	"sync"
-
+	"errors"
 	"link-tracker/internal/domain"
+	"sync"
 )
+
+var ErrUserNotFound = errors.New("user not found")
 
 // in-memory реализация UserRepository
 type InMemoryUserRepo struct {
 	mu   sync.RWMutex
-	data map[int64]*domain.User
+	data map[int64]*domain.User // Храним указатель, чтобы избегать копирования и поддерживать мутабельность
 }
 
 func NewInMemoryUserRepo() *InMemoryUserRepo {
@@ -32,5 +34,5 @@ func (r *InMemoryUserRepo) Get(ctx context.Context, id int64) (*domain.User, err
 	if user, ok := r.data[id]; ok {
 		return user, nil
 	}
-	return nil, nil
+	return nil, ErrUserNotFound // Get возвращает ErrUserNotFound, если пользователь не найден
 }
