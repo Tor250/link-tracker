@@ -22,18 +22,14 @@ func TestLoad_Success(t *testing.T) {
 }
 
 func TestLoad_MissingToken(t *testing.T) {
-	os.Unsetenv("APP_TELEGRAM_TOKEN")
-	os.Setenv("LOG_LEVEL", "info")
-	defer os.Unsetenv("LOG_LEVEL")
+	t.Setenv("LOG_LEVEL", "info")
 	cfg, err := config.Load()
 	require.Error(t, err)
 	assert.Nil(t, cfg)
 }
 
 func TestLoad_DefaultLogLevel(t *testing.T) {
-	os.Setenv("APP_TELEGRAM_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
-	os.Unsetenv("LOG_LEVEL")
-	defer os.Unsetenv("APP_TELEGRAM_TOKEN")
+	t.Setenv("APP_TELEGRAM_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "info", cfg.LogLevel)
