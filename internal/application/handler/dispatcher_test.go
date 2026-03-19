@@ -24,9 +24,9 @@ func (m *MockBot) SendMessage(chatID int64, text string, _ int) error {
 
 var _ telegram.BotAPI = (*MockBot)(nil)
 
-func testMessage(text string, chatID int64) *tgbotapi.Message {
+func testMessage(text string) *tgbotapi.Message {
 	return &tgbotapi.Message{
-		Chat: &tgbotapi.Chat{ID: chatID},
+		Chat: &tgbotapi.Chat{ID: 456},
 		From: &tgbotapi.User{ID: 123},
 		Text: text,
 	}
@@ -38,7 +38,7 @@ func TestHandleStart(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo)
 	mockBot := &MockBot{}
 	ctx := context.Background()
-	msg := testMessage("/start", 456)
+	msg := testMessage("/start")
 	dispatcher.Handle(ctx, mockBot, msg)
 	require.Len(t, mockBot.SentMessages, 1)
 	assert.Contains(t, mockBot.SentMessages[0].Text, "Добро пожаловать")
@@ -54,7 +54,7 @@ func TestHandleHelp(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo)
 	mockBot := &MockBot{}
 	ctx := context.Background()
-	msg := testMessage("/help", 456)
+	msg := testMessage("/help")
 	dispatcher.Handle(ctx, mockBot, msg)
 	require.Len(t, mockBot.SentMessages, 1)
 	assert.Contains(t, mockBot.SentMessages[0].Text, "/start")
@@ -67,7 +67,7 @@ func TestHandleUnknown(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo)
 	mockBot := &MockBot{}
 	ctx := context.Background()
-	msg := testMessage("/unknown", 456)
+	msg := testMessage("/unknown")
 	dispatcher.Handle(ctx, mockBot, msg)
 	require.Len(t, mockBot.SentMessages, 1)
 	assert.Contains(t, mockBot.SentMessages[0].Text, "Неизвестная команда")
@@ -79,7 +79,7 @@ func TestHandleEmptyMessage(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo)
 	mockBot := &MockBot{}
 	ctx := context.Background()
-	msg := testMessage("", 456)
+	msg := testMessage("")
 	dispatcher.Handle(ctx, mockBot, msg)
 	assert.Empty(t, mockBot.SentMessages)
 }
