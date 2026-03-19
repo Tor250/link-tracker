@@ -17,17 +17,17 @@ type MockBot struct {
 	SentMessages []tgbotapi.MessageConfig
 }
 
-func (m *MockBot) SendMessage(chatID int64, text string, replyTo int) error {
+func (m *MockBot) SendMessage(chatID int64, text string, _ int) error {
 	m.SentMessages = append(m.SentMessages, tgbotapi.NewMessage(chatID, text))
 	return nil
 }
 
 var _ telegram.BotAPI = (*MockBot)(nil)
 
-func testMessage(text string, fromID int64, chatID int64) *tgbotapi.Message {
+func testMessage(text string, _ int64, chatID int64) *tgbotapi.Message {
 	return &tgbotapi.Message{
 		Chat: &tgbotapi.Chat{ID: chatID},
-		From: &tgbotapi.User{ID: fromID},
+		From: &tgbotapi.User{ID: 123},
 		Text: text,
 	}
 }
@@ -81,5 +81,5 @@ func TestHandleEmptyMessage(t *testing.T) {
 	ctx := context.Background()
 	msg := testMessage("", 123, 456)
 	dispatcher.Handle(ctx, mockBot, msg)
-	assert.Len(t, mockBot.SentMessages, 0)
+	assert.Empty(t, mockBot.SentMessages)
 }

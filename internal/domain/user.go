@@ -8,7 +8,7 @@ type User struct {
 	Username string
 }
 
-// Интерфейс для работы с данными пользователей
+// UserRepository interface для работы с данными пользователей
 type UserRepository interface {
 	Upsert(ctx context.Context, user *User) error
 	Get(ctx context.Context, id int64) (*User, error)

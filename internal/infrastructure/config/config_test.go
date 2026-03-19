@@ -11,8 +11,8 @@ import (
 )
 
 func TestLoad_Success(t *testing.T) {
-	os.Setenv("APP_TELEGRAM_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
-	os.Setenv("LOG_LEVEL", "debug")
+	t.Setenv("APP_TELEGRAM_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
+	t.Setenv("LOG_LEVEL", "debug")
 	defer os.Unsetenv("APP_TELEGRAM_TOKEN")
 	defer os.Unsetenv("LOG_LEVEL")
 	cfg, err := config.Load()
@@ -26,7 +26,7 @@ func TestLoad_MissingToken(t *testing.T) {
 	os.Setenv("LOG_LEVEL", "info")
 	defer os.Unsetenv("LOG_LEVEL")
 	cfg, err := config.Load()
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, cfg)
 }
 

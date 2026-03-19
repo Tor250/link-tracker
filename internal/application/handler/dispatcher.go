@@ -27,11 +27,6 @@ func NewDispatcher(userRepo domain.UserRepository) *Dispatcher {
 	return d
 }
 
-func (d *Dispatcher) registerCommands() {
-	d.handlers["/start"] = d.handleStart
-	d.handlers["/help"] = d.handleHelp
-}
-
 func (d *Dispatcher) Handle(ctx context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if msg == nil || msg.From == nil {
 		slog.Warn("Received message without sender")
@@ -82,7 +77,7 @@ func (d *Dispatcher) handleStart(ctx context.Context, bot telegram.BotAPI, msg *
 	slog.Info("Command /start executed", slog.Int64("user_id", msg.From.ID))
 }
 
-func (d *Dispatcher) handleHelp(ctx context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
+func (d *Dispatcher) handleHelp(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if msg.From == nil {
 		slog.Warn("handleHelp: msg.From is nil")
 		return
@@ -100,7 +95,7 @@ func (d *Dispatcher) handleHelp(ctx context.Context, bot telegram.BotAPI, msg *t
 	slog.Info("Command /help executed", slog.Int64("user_id", msg.From.ID))
 }
 
-func (d *Dispatcher) handleUnknown(ctx context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
+func (d *Dispatcher) handleUnknown(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	text := "Неизвестная команда. Воспользуйтесь /help, чтобы посмотреть список доступных команд."
 
 	if err := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); err != nil {
@@ -112,4 +107,9 @@ func (d *Dispatcher) handleUnknown(ctx context.Context, bot telegram.BotAPI, msg
 	slog.Warn("Unknown command received",
 		slog.Int64("user_id", msg.From.ID),
 		slog.String("command", msg.Text))
+}
+
+func (d *Dispatcher) registerCommands() {
+	d.handlers["/start"] = d.handleStart
+	d.handlers["/help"] = d.handleHelp
 }

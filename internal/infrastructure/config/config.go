@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// Типобезопасная конфигурация приложения
+// Config - типобезопасная конфигурация приложения
 type Config struct {
 	TelegramToken string
 	LogLevel      string
 }
 
-// Загружает конфигурацию из переменных окружения
+// Load загружает конфигурацию из переменных окружения
 func Load() (*Config, error) {
 	token := strings.TrimSpace(os.Getenv("APP_TELEGRAM_TOKEN"))
 	if token == "" {

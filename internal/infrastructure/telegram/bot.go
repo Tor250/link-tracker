@@ -1,16 +1,18 @@
 package telegram
 
 import (
+	"fmt"
+
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-// Интерфейс для работы с Telegram Bot API
+// BotAPI interface для работы с Telegram Bot API
 // Для тестируемости (можно подменить мок-объектом)
 type BotAPI interface {
 	SendMessage(chatID int64, text string, replyTo int) error
 }
 
-// Обёртка над tgbotapi.BotAPI для совместимости
+// BotWrapper - обёртка над tgbotapi.BotAPI для совместимости
 type BotWrapper struct {
 	api *tgbotapi.BotAPI
 }
@@ -24,5 +26,8 @@ func (w *BotWrapper) SendMessage(chatID int64, text string, replyTo int) error {
 	msg.ReplyToMessageID = replyTo
 
 	_, err := w.api.Send(msg)
-	return err
+	if err != nil {
+		return fmt.Errorf("failed to send message: %w", err)
+	}
+	return nil
 }

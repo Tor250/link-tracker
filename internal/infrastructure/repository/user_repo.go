@@ -9,7 +9,7 @@ import (
 
 var ErrUserNotFound = errors.New("user not found")
 
-// in-memory реализация UserRepository
+// InMemoryUserRepo - in-memory реализация UserRepository
 type InMemoryUserRepo struct {
 	mu   sync.RWMutex
 	data map[int64]*domain.User // Храним указатель, чтобы избегать копирования и поддерживать мутабельность
@@ -21,14 +21,14 @@ func NewInMemoryUserRepo() *InMemoryUserRepo {
 	}
 }
 
-func (r *InMemoryUserRepo) Upsert(ctx context.Context, user *domain.User) error {
+func (r *InMemoryUserRepo) Upsert(_ context.Context, user *domain.User) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.data[user.ID] = user
 	return nil
 }
 
-func (r *InMemoryUserRepo) Get(ctx context.Context, id int64) (*domain.User, error) {
+func (r *InMemoryUserRepo) Get(_ context.Context, id int64) (*domain.User, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if user, ok := r.data[id]; ok {

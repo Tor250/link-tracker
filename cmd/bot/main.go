@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -41,7 +42,8 @@ func main() {
 	bot := telegram.NewBotWrapper(tgBot)
 
 	// 5. Регистрация команд в меню
-	if err := registerCommands(tgBot); err != nil {
+	err = registerCommands(tgBot)
+	if err != nil {
 		slog.Warn("Failed to register bot commands", slog.String("error", err.Error()))
 	}
 
@@ -82,6 +84,8 @@ func registerCommands(bot *tgbotapi.BotAPI) error {
 		{Command: "start", Description: "Начать работу с ботом"},
 		{Command: "help", Description: "Показать список доступных команд"},
 	}
-	_, err := bot.Request(tgbotapi.NewSetMyCommands(commands...))
-	return err
+	if _, err := bot.Request(tgbotapi.NewSetMyCommands(commands...)); err != nil {
+		return fmt.Errorf("failed to register bot commands: %w", err)
+	}
+	return nil
 }
