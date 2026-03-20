@@ -26,7 +26,9 @@ $(addprefix build_,$(MODULES)):
 	go build -o ./bin/$$modulename ./cmd/$$modulename
 
 ## test: run all tests
+COVERAGE_FILE=coverage.out
+
 .PHONY: test
 test:
-	@go test -coverpkg='github.com/es-debug/backend-academy-2024-go-template/...' --race -count=1 -coverprofile='$(COVERAGE_FILE)' ./...
-	@go tool cover -func='$(COVERAGE_FILE)' | grep ^total | tr -s '\t'
+	@go test ./... -race -count=1 -coverprofile=$(COVERAGE_FILE)
+	@go tool cover -func=$(COVERAGE_FILE) | grep total
