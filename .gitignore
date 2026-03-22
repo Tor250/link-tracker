@@ -12,4 +12,3 @@ coverage.*
 coverage.html
 *.coverprofile
 profile.cov
-*.pb.go
