@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"link-tracker/internal/application/handler"
+	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,17 +19,41 @@ type MockBot struct {
 	SentMessages []tgbotapi.MessageConfig
 }
 
-func (m *MockBot) SendMessage(chatID int64, text string, _ int) error {
-	m.SentMessages = append(m.SentMessages, tgbotapi.NewMessage(chatID, text))
+func (m *MockBot) SendMessage(chatID int64, text string, replyTo int) error {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ReplyToMessageID = replyTo
+	m.SentMessages = append(m.SentMessages, msg)
 	return nil
 }
 
 var _ telegram.BotAPI = (*MockBot)(nil)
 
-func testMessage(text string) *tgbotapi.Message {
+type mockScrapperClient struct{ mock.Mock }
+
+func (m *mockScrapperClient) AddLink(linkURL string, tags []string, chatID int64) error {
+	args := m.Called(linkURL, tags, chatID)
+	return args.Error(0)
+}
+
+func (m *mockScrapperClient) RemoveLink(linkURL string, chatID int64) error {
+	args := m.Called(linkURL, chatID)
+	return args.Error(0)
+}
+
+func (m *mockScrapperClient) ListLinks(chatID int64, tag *string) ([]domain.Link, error) {
+	args := m.Called(chatID, tag)
+	return args.Get(0).([]domain.Link), args.Error(1)
+}
+
+func (m *mockScrapperClient) RegisterChat(chatID int64) error {
+	args := m.Called(chatID)
+	return args.Error(0)
+}
+
+func testMessage(text string, userID, chatID int64) *tgbotapi.Message {
 	return &tgbotapi.Message{
-		Chat: &tgbotapi.Chat{ID: 456},
-		From: &tgbotapi.User{ID: 123},
+		Chat: &tgbotapi.Chat{ID: chatID},
+		From: &tgbotapi.User{ID: userID},
 		Text: text,
 	}
 }
@@ -35,13 +61,19 @@ func testMessage(text string) *tgbotapi.Message {
 func TestHandleStart(t *testing.T) {
 	t.Parallel()
 	userRepo := repository.NewInMemoryUserRepo()
-	dispatcher := handler.NewDispatcher(userRepo)
-	mockBot := &MockBot{}
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
 	ctx := context.Background()
-	msg := testMessage("/start")
-	dispatcher.Handle(ctx, mockBot, msg)
-	require.Len(t, mockBot.SentMessages, 1)
-	assert.Contains(t, mockBot.SentMessages[0].Text, "Добро пожаловать")
+	msg := testMessage("/start", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "Добро пожаловать")
+
 	user, err := userRepo.Get(ctx, 123)
 	require.NoError(t, err)
 	assert.NotNil(t, user)
@@ -51,35 +83,135 @@ func TestHandleStart(t *testing.T) {
 func TestHandleHelp(t *testing.T) {
 	t.Parallel()
 	userRepo := repository.NewInMemoryUserRepo()
-	dispatcher := handler.NewDispatcher(userRepo)
-	mockBot := &MockBot{}
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
 	ctx := context.Background()
-	msg := testMessage("/help")
-	dispatcher.Handle(ctx, mockBot, msg)
-	require.Len(t, mockBot.SentMessages, 1)
-	assert.Contains(t, mockBot.SentMessages[0].Text, "/start")
-	assert.Contains(t, mockBot.SentMessages[0].Text, "/help")
+	msg := testMessage("/help", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "/start")
+	assert.Contains(t, mockTG.SentMessages[0].Text, "/help")
+	assert.Contains(t, mockTG.SentMessages[0].Text, "/track")
 }
 
 func TestHandleUnknown(t *testing.T) {
 	t.Parallel()
 	userRepo := repository.NewInMemoryUserRepo()
-	dispatcher := handler.NewDispatcher(userRepo)
-	mockBot := &MockBot{}
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
 	ctx := context.Background()
-	msg := testMessage("/unknown")
-	dispatcher.Handle(ctx, mockBot, msg)
-	require.Len(t, mockBot.SentMessages, 1)
-	assert.Contains(t, mockBot.SentMessages[0].Text, "Неизвестная команда")
+	msg := testMessage("/unknown", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "Неизвестная команда")
 }
 
 func TestHandleEmptyMessage(t *testing.T) {
 	t.Parallel()
 	userRepo := repository.NewInMemoryUserRepo()
-	dispatcher := handler.NewDispatcher(userRepo)
-	mockBot := &MockBot{}
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
 	ctx := context.Background()
-	msg := testMessage("")
-	dispatcher.Handle(ctx, mockBot, msg)
-	assert.Empty(t, mockBot.SentMessages)
+	msg := testMessage("", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	assert.Empty(t, mockTG.SentMessages)
+}
+
+func TestHandleTrack_StartsDialog(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	ctx := context.Background()
+	msg := testMessage("/track", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "Отправь ссылку")
+	assert.Equal(t, handler.StateWaitingLink, state.Get(456).State)
+}
+
+func TestHandleList_WithNoLinks(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	mockScrapper.On("ListLinks", int64(456), (*string)(nil)).Return([]domain.Link{}, nil)
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	ctx := context.Background()
+	msg := testMessage("/list", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "нет отслеживаемых ссылок")
+	mockScrapper.AssertExpectations(t)
+}
+
+func TestHandleUntrack_MissingURL(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	ctx := context.Background()
+	msg := testMessage("/untrack", 123, 456)
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "Укажите ссылку")
+}
+
+func TestStateMachine_FullTrackFlow(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	chatID := int64(456)
+
+	mockScrapper.On("ListLinks", chatID, (*string)(nil)).Return([]domain.Link{}, nil)
+	mockScrapper.On("RegisterChat", chatID).Return(nil)
+	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go", "backend"}, chatID).Return(nil)
+
+	ctx := context.Background()
+	dispatcher.Handle(ctx, mockTG, testMessage("/track", 123, chatID))
+	assert.Equal(t, handler.StateWaitingLink, state.Get(chatID).State)
+
+	dispatcher.Handle(ctx, mockTG, testMessage("https://github.com/a/b", 123, chatID))
+	assert.Equal(t, handler.StateWaitingTags, state.Get(chatID).State)
+
+	dispatcher.Handle(ctx, mockTG, testMessage("go, backend", 123, chatID))
+	assert.Equal(t, handler.StateIdle, state.Get(chatID).State)
+
+	mockScrapper.AssertExpectations(t)
+	require.GreaterOrEqual(t, len(mockTG.SentMessages), 3)
+	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "добавлена")
 }

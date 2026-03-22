@@ -1,0 +1,103 @@
+package client
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	pb "link-tracker/api/grpc"
+	"link-tracker/internal/domain"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+)
+
+type ScrapperGRPCClient struct {
+	conn    *grpc.ClientConn
+	client  pb.ScrapperServiceClient
+	timeout time.Duration
+}
+
+func NewScrapperGRPCClient(addr string) (*ScrapperGRPCClient, error) {
+	conn, err := grpc.Dial(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, fmt.Errorf("dial scrapper grpc: %w", err)
+	}
+
+	return &ScrapperGRPCClient{
+		conn:    conn,
+		client:  pb.NewScrapperServiceClient(conn),
+		timeout: 5 * time.Second,
+	}, nil
+}
+
+func (c *ScrapperGRPCClient) Close() error {
+	if c.conn == nil {
+		return nil
+	}
+	return c.conn.Close()
+}
+
+func (c *ScrapperGRPCClient) RegisterChat(chatID int64) error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	_, err := c.client.RegisterChat(ctx, &pb.RegisterChatRequest{ChatId: chatID})
+	return err
+}
+
+func (c *ScrapperGRPCClient) AddLink(linkURL string, tags []string, chatID int64) error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	_, err := c.client.AddLink(ctx, &pb.AddLinkRequest{
+		Link:   linkURL,
+		Tags:   tags,
+		ChatId: chatID,
+	})
+	return err
+}
+
+func (c *ScrapperGRPCClient) RemoveLink(linkURL string, chatID int64) error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	_, err := c.client.RemoveLink(ctx, &pb.RemoveLinkRequest{
+		Link:   linkURL,
+		ChatId: chatID,
+	})
+	return err
+}
+
+func (c *ScrapperGRPCClient) ListLinks(chatID int64, tag *string) ([]domain.Link, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	req := &pb.ListLinksRequest{ChatId: chatID}
+	if tag != nil {
+		req.HasTag = true
+		req.Tag = *tag
+	}
+
+	resp, err := c.client.ListLinks(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	links := make([]domain.Link, 0, len(resp.GetLinks()))
+	for _, link := range resp.GetLinks() {
+		updatedAt := time.Time{}
+		if link.GetUpdatedAtUnix() > 0 {
+			updatedAt = time.Unix(link.GetUpdatedAtUnix(), 0).UTC()
+		}
+
+		links = append(links, domain.Link{
+			URL:       link.GetUrl(),
+			Tags:      link.GetTags(),
+			ChatID:    link.GetChatId(),
+			UpdatedAt: updatedAt,
+		})
+	}
+
+	return links, nil
+}

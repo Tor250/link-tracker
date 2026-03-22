@@ -1,0 +1,15 @@
+version: '3.8'
+services:
+  scrapper:
+    build:
+      context: ..
+      dockerfile: cmd/scrapper/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - BOT_URL=http://bot:8081
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/links"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

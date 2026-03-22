@@ -9,5 +9,6 @@ pkg/
 *.test
 *.out
 coverage.*
+coverage.html
 *.coverprofile
 profile.cov
