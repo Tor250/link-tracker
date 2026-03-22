@@ -23,6 +23,13 @@ func TestLoad_Success(t *testing.T) {
 
 func TestLoad_MissingToken(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "info")
+	originalToken := os.Getenv("APP_TELEGRAM_TOKEN")
+	os.Unsetenv("APP_TELEGRAM_TOKEN")
+	defer func() {
+		if originalToken != "" {
+			os.Setenv("APP_TELEGRAM_TOKEN", originalToken)
+		}
+	}()
 	cfg, err := config.Load()
 	require.Error(t, err)
 	assert.Nil(t, cfg)
