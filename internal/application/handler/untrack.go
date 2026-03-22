@@ -2,19 +2,19 @@ package handler
 
 import "log/slog"
 
-// HandleUntrack обрабатывает команду /untrack <url>.
+// HandleUntrack обрабатывает команду /untrack <url>
 func (h *Handler) HandleUntrack(chatID int64, linkURL string) error {
 	if !isValidURL(linkURL) {
-		return h.telegram.SendMessage(chatID, "Некорректный формат ссылки", 0)
+		return h.sendMessage(chatID, "Некорректный формат ссылки")
 	}
 
-	if err := h.scrapper.RemoveLink(linkURL, chatID); err != nil {
+	if removeErr := h.scrapper.RemoveLink(linkURL, chatID); removeErr != nil {
 		slog.Warn("Failed to remove link",
 			slog.Int64("chat_id", chatID),
 			slog.String("url", linkURL),
-			slog.String("error", err.Error()))
-		return h.telegram.SendMessage(chatID, "Не удалось удалить ссылку. Проверьте, что она отслеживается", 0)
+			slog.String("error", removeErr.Error()))
+		return h.sendMessage(chatID, "Не удалось удалить ссылку. Проверьте, что она отслеживается")
 	}
 
-	return h.telegram.SendMessage(chatID, "Ссылка удалена из отслеживания", 0)
+	return h.sendMessage(chatID, "Ссылка удалена из отслеживания")
 }

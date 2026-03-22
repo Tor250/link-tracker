@@ -19,7 +19,7 @@ type ScrapperGRPCClient struct {
 }
 
 func NewScrapperGRPCClient(addr string) (*ScrapperGRPCClient, error) {
-	conn, err := grpc.Dial(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, fmt.Errorf("dial scrapper grpc: %w", err)
 	}
@@ -27,7 +27,7 @@ func NewScrapperGRPCClient(addr string) (*ScrapperGRPCClient, error) {
 	return &ScrapperGRPCClient{
 		conn:    conn,
 		client:  pb.NewScrapperServiceClient(conn),
-		timeout: 5 * time.Second,
+		timeout: defaultRPCClientTimeout,
 	}, nil
 }
 
@@ -35,7 +35,10 @@ func (c *ScrapperGRPCClient) Close() error {
 	if c.conn == nil {
 		return nil
 	}
-	return c.conn.Close()
+	if err := c.conn.Close(); err != nil {
+		return fmt.Errorf("close scrapper grpc: %w", err)
+	}
+	return nil
 }
 
 func (c *ScrapperGRPCClient) RegisterChat(chatID int64) error {
@@ -43,7 +46,10 @@ func (c *ScrapperGRPCClient) RegisterChat(chatID int64) error {
 	defer cancel()
 
 	_, err := c.client.RegisterChat(ctx, &pb.RegisterChatRequest{ChatId: chatID})
-	return err
+	if err != nil {
+		return fmt.Errorf("register chat: %w", err)
+	}
+	return nil
 }
 
 func (c *ScrapperGRPCClient) AddLink(linkURL string, tags []string, chatID int64) error {
@@ -55,7 +61,10 @@ func (c *ScrapperGRPCClient) AddLink(linkURL string, tags []string, chatID int64
 		Tags:   tags,
 		ChatId: chatID,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("add link: %w", err)
+	}
+	return nil
 }
 
 func (c *ScrapperGRPCClient) RemoveLink(linkURL string, chatID int64) error {
@@ -66,7 +75,10 @@ func (c *ScrapperGRPCClient) RemoveLink(linkURL string, chatID int64) error {
 		Link:   linkURL,
 		ChatId: chatID,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("remove link: %w", err)
+	}
+	return nil
 }
 
 func (c *ScrapperGRPCClient) ListLinks(chatID int64, tag *string) ([]domain.Link, error) {
@@ -81,7 +93,7 @@ func (c *ScrapperGRPCClient) ListLinks(chatID int64, tag *string) ([]domain.Link
 
 	resp, err := c.client.ListLinks(ctx, req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list links: %w", err)
 	}
 
 	links := make([]domain.Link, 0, len(resp.GetLinks()))

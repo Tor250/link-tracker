@@ -4,7 +4,7 @@ import (
 	"sync"
 )
 
-// BotState represents dialog states.
+// BotState представляет состояния диалога
 type BotState int
 
 const (
@@ -13,21 +13,21 @@ const (
 	StateWaitingTags
 )
 
-// UserSession represents user's session in dialog.
+// UserSession представляет сессию пользователя в диалоге
 type UserSession struct {
 	State BotState
 	Link  string
 	Tags  []string
 }
 
-// StateStorage is an interface for user state storage.
+// StateStorage - интерфейс для хранения состояния пользователя
 type StateStorage interface {
 	Get(chatID int64) UserSession
 	Set(chatID int64, session UserSession)
 	Delete(chatID int64)
 }
 
-// InMemoryState is an in-memory implementation of StateStorage.
+// InMemoryState - реализация StateStorage в памяти
 type InMemoryState struct {
 	mu     sync.RWMutex
 	states map[int64]UserSession

@@ -50,13 +50,6 @@ func (m *mockGHClient) GetLastUpdated(ctx context.Context, owner, repo string) (
 	return args.Get(0).(time.Time), args.Error(1)
 }
 
-type mockSOClient struct{ mock.Mock }
-
-func (m *mockSOClient) GetLastUpdated(ctx context.Context, id string) (time.Time, error) {
-	args := m.Called(ctx, id)
-	return args.Get(0).(time.Time), args.Error(1)
-}
-
 type mockBotNotifier struct{ mock.Mock }
 
 func (m *mockBotNotifier) Notify(ctx context.Context, u domain.LinkUpdate) error {

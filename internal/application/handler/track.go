@@ -9,7 +9,7 @@ import (
 func (h *Handler) HandleTrackStart(chatID int64) error {
 	slog.Info("Starting track dialog", slog.Int64("chat_id", chatID))
 	h.state.Set(chatID, UserSession{State: StateWaitingLink})
-	return h.telegram.SendMessage(chatID, "Отправь ссылку для отслеживания:\n(или /cancel для отмены)", 0)
+	return h.sendMessage(chatID, "Отправь ссылку для отслеживания:\n(или /cancel для отмены)")
 }
 
 func (h *Handler) HandleUserInput(chatID int64, text string) error {
@@ -18,7 +18,7 @@ func (h *Handler) HandleUserInput(chatID int64, text string) error {
 	if text == "/cancel" {
 		slog.Info("Dialog cancelled by user", slog.Int64("chat_id", chatID))
 		h.state.Delete(chatID)
-		return h.telegram.SendMessage(chatID, "Операция отменена", 0)
+		return h.sendMessage(chatID, "Операция отменена")
 	}
 
 	switch session.State {
@@ -35,7 +35,7 @@ func (h *Handler) HandleUserInput(chatID int64, text string) error {
 				slog.Int64("chat_id", chatID),
 				slog.String("command", text))
 			h.state.Delete(chatID)
-			return h.telegram.SendMessage(chatID, "Диалог прерван. Введите /track для начала заново.", 0)
+			return h.sendMessage(chatID, "Диалог прерван. Введите /track для начала заново.")
 		}
 		return h.handleWaitingTags(chatID, text)
 	}
@@ -48,14 +48,14 @@ func (h *Handler) handleWaitingLink(chatID int64, linkText string) error {
 			slog.Int64("chat_id", chatID),
 			slog.String("command", linkText))
 		h.state.Delete(chatID)
-		return h.telegram.SendMessage(chatID, "Диалог прерван. Введите /track для начала заново.", 0)
+		return h.sendMessage(chatID, "Диалог прерван. Введите /track для начала заново.")
 	}
 
 	if !isValidURL(linkText) {
 		slog.Warn("Invalid URL received",
 			slog.Int64("chat_id", chatID),
 			slog.String("input", linkText))
-		return h.telegram.SendMessage(chatID, "Некорректная ссылка. Попробуй ещё раз:", 0)
+		return h.sendMessage(chatID, "Некорректная ссылка. Попробуй ещё раз:")
 	}
 
 	slog.Info("Link received, waiting for tags",
@@ -67,9 +67,8 @@ func (h *Handler) handleWaitingLink(chatID int64, linkText string) error {
 		Link:  linkText,
 	})
 
-	return h.telegram.SendMessage(chatID,
+	return h.sendMessage(chatID,
 		"Введите теги через запятую (или /skip для пропуска):\nПример: работа, баг, документация",
-		0,
 	)
 }
 
@@ -86,11 +85,11 @@ func (h *Handler) handleWaitingTags(chatID int64, input string) error {
 		slog.String("url", session.Link),
 		slog.Any("tags", tags))
 
-	links, err := h.scrapper.ListLinks(chatID, nil)
-	if err != nil {
+	links, linksErr := h.scrapper.ListLinks(chatID, nil)
+	if linksErr != nil {
 		slog.Warn("Failed to check for duplicates",
 			slog.Int64("chat_id", chatID),
-			slog.String("error", err.Error()))
+			slog.String("error", linksErr.Error()))
 	}
 
 	for _, l := range links {
@@ -99,23 +98,23 @@ func (h *Handler) handleWaitingTags(chatID int64, input string) error {
 				slog.Int64("chat_id", chatID),
 				slog.String("url", session.Link))
 			h.state.Delete(chatID)
-			return h.telegram.SendMessage(chatID, "Ссылка уже отслеживается", 0)
+			return h.sendMessage(chatID, "Ссылка уже отслеживается")
 		}
 	}
 
-	if err := h.scrapper.RegisterChat(chatID); err != nil {
+	if registerErr := h.scrapper.RegisterChat(chatID); registerErr != nil {
 		slog.Warn("Failed to register chat in scrapper",
 			slog.Int64("chat_id", chatID),
-			slog.String("error", err.Error()))
+			slog.String("error", registerErr.Error()))
 	}
 
-	if err := h.scrapper.AddLink(session.Link, tags, chatID); err != nil {
+	if addErr := h.scrapper.AddLink(session.Link, tags, chatID); addErr != nil {
 		slog.Error("Failed to add link to scrapper",
 			slog.Int64("chat_id", chatID),
 			slog.String("url", session.Link),
 			slog.Any("tags", tags),
-			slog.String("error", err.Error()))
-		return h.telegram.SendMessage(chatID, "Ошибка при сохранении ссылки: "+err.Error(), 0)
+			slog.String("error", addErr.Error()))
+		return h.sendMessage(chatID, "Ошибка при сохранении ссылки: "+addErr.Error())
 	}
 
 	slog.Info("Link successfully added",
@@ -124,7 +123,7 @@ func (h *Handler) handleWaitingTags(chatID int64, input string) error {
 		slog.Any("tags", tags))
 
 	h.state.Delete(chatID)
-	return h.telegram.SendMessage(chatID, "Ссылка добавлена в отслеживание!", 0)
+	return h.sendMessage(chatID, "Ссылка добавлена в отслеживание!")
 }
 
 func isValidURL(s string) bool {

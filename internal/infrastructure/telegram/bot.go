@@ -6,12 +6,12 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-// BotAPI интерфейс для тестируемого взаимодействия с Telegram.
+// BotAPI - интерфейс для тестируемого взаимодействия с Telegram
 type BotAPI interface {
 	SendMessage(chatID int64, text string, replyTo int) error
 }
 
-// BotWrapper обёртка для tgbotapi.BotAPI.
+// BotWrapper - обёртка для tgbotapi.BotAPI
 type BotWrapper struct {
 	api *tgbotapi.BotAPI
 }

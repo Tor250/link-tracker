@@ -50,10 +50,10 @@ func (m *mockScrapperClient) RegisterChat(chatID int64) error {
 	return args.Error(0)
 }
 
-func testMessage(text string, userID, chatID int64) *tgbotapi.Message {
+func testMessage(text string) *tgbotapi.Message {
 	return &tgbotapi.Message{
-		Chat: &tgbotapi.Chat{ID: chatID},
-		From: &tgbotapi.User{ID: userID},
+		Chat: &tgbotapi.Chat{ID: 456},
+		From: &tgbotapi.User{ID: 123},
 		Text: text,
 	}
 }
@@ -68,7 +68,7 @@ func TestHandleStart(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/start", 123, 456)
+	msg := testMessage("/start")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -90,7 +90,7 @@ func TestHandleHelp(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/help", 123, 456)
+	msg := testMessage("/help")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -109,7 +109,7 @@ func TestHandleUnknown(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/unknown", 123, 456)
+	msg := testMessage("/unknown")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -126,7 +126,7 @@ func TestHandleEmptyMessage(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("", 123, 456)
+	msg := testMessage("")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	assert.Empty(t, mockTG.SentMessages)
@@ -142,7 +142,7 @@ func TestHandleTrack_StartsDialog(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/track", 123, 456)
+	msg := testMessage("/track")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -161,7 +161,7 @@ func TestHandleList_WithNoLinks(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/list", 123, 456)
+	msg := testMessage("/list")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -179,7 +179,7 @@ func TestHandleUntrack_MissingURL(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/untrack", 123, 456)
+	msg := testMessage("/untrack")
 	dispatcher.Handle(ctx, mockTG, msg)
 
 	require.Len(t, mockTG.SentMessages, 1)
@@ -202,13 +202,13 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go", "backend"}, chatID).Return(nil)
 
 	ctx := context.Background()
-	dispatcher.Handle(ctx, mockTG, testMessage("/track", 123, chatID))
+	dispatcher.Handle(ctx, mockTG, testMessage("/track"))
 	assert.Equal(t, handler.StateWaitingLink, state.Get(chatID).State)
 
-	dispatcher.Handle(ctx, mockTG, testMessage("https://github.com/a/b", 123, chatID))
+	dispatcher.Handle(ctx, mockTG, testMessage("https://github.com/a/b"))
 	assert.Equal(t, handler.StateWaitingTags, state.Get(chatID).State)
 
-	dispatcher.Handle(ctx, mockTG, testMessage("go, backend", 123, chatID))
+	dispatcher.Handle(ctx, mockTG, testMessage("go, backend"))
 	assert.Equal(t, handler.StateIdle, state.Get(chatID).State)
 
 	mockScrapper.AssertExpectations(t)

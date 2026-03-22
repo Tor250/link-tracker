@@ -12,6 +12,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+const defaultRPCClientTimeout = 5 * time.Second
+
 type BotGRPCClient struct {
 	conn    *grpc.ClientConn
 	client  pb.BotServiceClient
@@ -19,7 +21,7 @@ type BotGRPCClient struct {
 }
 
 func NewBotGRPCClient(addr string) (*BotGRPCClient, error) {
-	conn, err := grpc.Dial(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, fmt.Errorf("dial bot grpc: %w", err)
 	}
@@ -27,7 +29,7 @@ func NewBotGRPCClient(addr string) (*BotGRPCClient, error) {
 	return &BotGRPCClient{
 		conn:    conn,
 		client:  pb.NewBotServiceClient(conn),
-		timeout: 5 * time.Second,
+		timeout: defaultRPCClientTimeout,
 	}, nil
 }
 
@@ -35,7 +37,10 @@ func (c *BotGRPCClient) Close() error {
 	if c.conn == nil {
 		return nil
 	}
-	return c.conn.Close()
+	if err := c.conn.Close(); err != nil {
+		return fmt.Errorf("close bot grpc: %w", err)
+	}
+	return nil
 }
 
 func (c *BotGRPCClient) Notify(ctx context.Context, update domain.LinkUpdate) error {
@@ -52,5 +57,8 @@ func (c *BotGRPCClient) Notify(ctx context.Context, update domain.LinkUpdate) er
 		Description: update.Description,
 		TgChatIds:   update.TgChatIDs,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("send update: %w", err)
+	}
+	return nil
 }

@@ -86,23 +86,25 @@ func (uc *LinkUseCase) AddLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid url format", http.StatusBadRequest)
 		return
 	}
-	exists, err := uc.chats.Exists(req.ChatID)
-	if err != nil {
-		http.Error(w, "failed to check chat: "+err.Error(), http.StatusInternalServerError)
+
+	exists, existsErr := uc.chats.Exists(req.ChatID)
+	if existsErr != nil {
+		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
 		return
 	}
 	if !exists {
 		http.Error(w, "chat not registered", http.StatusNotFound)
 		return
 	}
+
 	link := domain.Link{
 		URL:       req.Link,
 		Tags:      req.Tags,
 		ChatID:    req.ChatID,
 		UpdatedAt: time.Now().UTC(),
 	}
-	if err := uc.links.Add(link); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if addErr := uc.links.Add(link); addErr != nil {
+		http.Error(w, addErr.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -124,9 +126,9 @@ func (uc *LinkUseCase) RemoveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	exists, err := uc.chats.Exists(req.ChatID)
-	if err != nil {
-		http.Error(w, "failed to check chat: "+err.Error(), http.StatusInternalServerError)
+	exists, existsErr := uc.chats.Exists(req.ChatID)
+	if existsErr != nil {
+		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
 		return
 	}
 	if !exists {
@@ -134,8 +136,8 @@ func (uc *LinkUseCase) RemoveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := uc.links.Remove(req.ChatID, req.Link); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	if removeErr := uc.links.Remove(req.ChatID, req.Link); removeErr != nil {
+		http.Error(w, removeErr.Error(), http.StatusNotFound)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -165,93 +167,108 @@ func (uc *LinkUseCase) ListLinks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
-	links, err := uc.links.ListAll()
-	if err != nil {
-		slog.Error("Failed to list links for checking", slog.String("error", err.Error()))
+	links, listErr := uc.links.ListAll()
+	if listErr != nil {
+		slog.Error("Failed to list links for checking", slog.String("error", listErr.Error()))
 		return
 	}
 
 	slog.Debug("Starting link check cycle", slog.Int("count", len(links)))
 
 	for _, link := range links {
-		var lastUpdated time.Time
-		var fetchErr error
+		uc.checkLink(ctx, link)
+	}
+}
 
-		switch {
-		case isGitHubURL(link.URL):
-			owner, repo := parseGitHubURL(link.URL)
-			slog.Debug("Checking GitHub link",
-				slog.String("url", link.URL),
-				slog.String("owner", owner),
-				slog.String("repo", repo))
+func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) {
+	lastUpdated, ok := uc.fetchLastUpdated(ctx, link)
+	if !ok {
+		return
+	}
 
-			if owner == "" || repo == "" {
-				slog.Warn("Failed to parse GitHub URL", slog.String("url", link.URL))
-				continue
-			}
-			if uc.gh == nil {
-				slog.Warn("GitHub client is not configured")
-				continue
-			}
+	slog.Debug("Comparing timestamps",
+		slog.String("url", link.URL),
+		slog.Time("last_updated", lastUpdated),
+		slog.Time("stored_updated_at", link.UpdatedAt))
 
-			lastUpdated, fetchErr = uc.gh.GetLastUpdated(ctx, owner, repo)
-		case isStackOverflowURL(link.URL):
-			questionID := parseStackOverflowID(link.URL)
-			slog.Debug("Checking StackOverflow link",
-				slog.String("url", link.URL),
-				slog.String("question_id", questionID))
+	if !lastUpdated.After(link.UpdatedAt) {
+		slog.Debug("No update detected", slog.String("url", link.URL))
+		return
+	}
 
-			if questionID == "" {
-				slog.Warn("Failed to parse StackOverflow URL", slog.String("url", link.URL))
-				continue
-			}
-			if uc.so == nil {
-				slog.Warn("StackOverflow client is not configured")
-				continue
-			}
+	slog.Info("Update detected, sending notification",
+		slog.String("url", link.URL),
+		slog.Int64("chat_id", link.ChatID))
 
-			lastUpdated, fetchErr = uc.so.GetLastUpdated(ctx, questionID)
-		default:
-			slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
-			continue
+	if uc.bot != nil {
+		_ = uc.bot.Notify(ctx, domain.LinkUpdate{
+			URL:         link.URL,
+			Description: "Update detected",
+			TgChatIDs:   []int64{link.ChatID},
+		})
+	}
+
+	_ = uc.links.Remove(link.ChatID, link.URL)
+	_ = uc.links.Add(domain.Link{
+		URL:       link.URL,
+		Tags:      link.Tags,
+		ChatID:    link.ChatID,
+		UpdatedAt: lastUpdated,
+	})
+}
+
+func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool) {
+	switch {
+	case isGitHubURL(link.URL):
+		owner, repo := parseGitHubURL(link.URL)
+		slog.Debug("Checking GitHub link",
+			slog.String("url", link.URL),
+			slog.String("owner", owner),
+			slog.String("repo", repo))
+
+		if owner == "" || repo == "" {
+			slog.Warn("Failed to parse GitHub URL", slog.String("url", link.URL))
+			return time.Time{}, false
+		}
+		if uc.gh == nil {
+			slog.Warn("GitHub client is not configured")
+			return time.Time{}, false
 		}
 
-		if fetchErr != nil {
+		lastUpdated, err := uc.gh.GetLastUpdated(ctx, owner, repo)
+		if err != nil {
 			slog.Warn("Failed to fetch last updated",
 				slog.String("url", link.URL),
-				slog.String("error", fetchErr.Error()))
-			continue
+				slog.String("error", err.Error()))
+			return time.Time{}, false
 		}
-
-		slog.Debug("Comparing timestamps",
+		return lastUpdated, true
+	case isStackOverflowURL(link.URL):
+		questionID := parseStackOverflowID(link.URL)
+		slog.Debug("Checking StackOverflow link",
 			slog.String("url", link.URL),
-			slog.Time("last_updated", lastUpdated),
-			slog.Time("stored_updated_at", link.UpdatedAt))
+			slog.String("question_id", questionID))
 
-		if !lastUpdated.After(link.UpdatedAt) {
-			slog.Debug("No update detected", slog.String("url", link.URL))
-			continue
+		if questionID == "" {
+			slog.Warn("Failed to parse StackOverflow URL", slog.String("url", link.URL))
+			return time.Time{}, false
+		}
+		if uc.so == nil {
+			slog.Warn("StackOverflow client is not configured")
+			return time.Time{}, false
 		}
 
-		slog.Info("Update detected, sending notification",
-			slog.String("url", link.URL),
-			slog.Int64("chat_id", link.ChatID))
-
-		if uc.bot != nil {
-			_ = uc.bot.Notify(ctx, domain.LinkUpdate{
-				URL:         link.URL,
-				Description: "Update detected",
-				TgChatIDs:   []int64{link.ChatID},
-			})
+		lastUpdated, err := uc.so.GetLastUpdated(ctx, questionID)
+		if err != nil {
+			slog.Warn("Failed to fetch last updated",
+				slog.String("url", link.URL),
+				slog.String("error", err.Error()))
+			return time.Time{}, false
 		}
-
-		_ = uc.links.Remove(link.ChatID, link.URL)
-		_ = uc.links.Add(domain.Link{
-			URL:       link.URL,
-			Tags:      link.Tags,
-			ChatID:    link.ChatID,
-			UpdatedAt: lastUpdated,
-		})
+		return lastUpdated, true
+	default:
+		slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
+		return time.Time{}, false
 	}
 }
 
@@ -262,6 +279,8 @@ func isGitHubURL(s string) bool {
 func isStackOverflowURL(s string) bool {
 	return strings.Contains(s, "stackoverflow.com/questions")
 }
+
+const minGitHubPathParts = 2
 
 func parseGitHubURL(s string) (owner, repo string) {
 	s = strings.Split(s, "#")[0]
@@ -277,7 +296,7 @@ func parseGitHubURL(s string) (owner, repo string) {
 	}
 
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 2 {
+	if len(parts) < minGitHubPathParts {
 		return "", ""
 	}
 	return parts[0], parts[1]

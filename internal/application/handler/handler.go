@@ -5,7 +5,7 @@ import (
 	"link-tracker/internal/infrastructure/telegram"
 )
 
-// ScrapperClient - клиент для взаимодействия с сервисом Scrapper со стороны бота.
+// ScrapperClient - клиент для взаимодействия с сервисом Scrapper со стороны бота
 type ScrapperClient interface {
 	AddLink(linkURL string, tags []string, chatID int64) error
 	RemoveLink(linkURL string, chatID int64) error
@@ -13,7 +13,7 @@ type ScrapperClient interface {
 	RegisterChat(chatID int64) error
 }
 
-// Handler содержит логику обработки команд track/list/untrack.
+// Handler содержит логику обработки команд track/list/untrack
 type Handler struct {
 	telegram telegram.BotAPI
 	state    StateStorage

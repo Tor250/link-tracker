@@ -19,7 +19,8 @@ type Dispatcher struct {
 
 type CommandHandler func(ctx context.Context, bot telegram.BotAPI, msg *tgbotapi.Message)
 
-// NewDispatcher сохраняет совместимость конструктора с hw-1 и опционально принимает расширенный handler для hw-2.
+const minCommandArgs = 2
+
 func NewDispatcher(userRepo domain.UserRepository, h ...*Handler) *Dispatcher {
 	var commandHandler *Handler
 	if len(h) > 0 {
@@ -49,10 +50,10 @@ func (d *Dispatcher) Handle(ctx context.Context, bot telegram.BotAPI, msg *tgbot
 	if d.handler != nil {
 		session := d.handler.state.Get(msg.Chat.ID)
 		if session.State != StateIdle {
-			if err := d.handler.HandleUserInput(msg.Chat.ID, text); err != nil {
+			if inputErr := d.handler.HandleUserInput(msg.Chat.ID, text); inputErr != nil {
 				slog.Error("Failed to handle user input",
 					slog.Int64("chat_id", msg.Chat.ID),
-					slog.String("error", err.Error()))
+					slog.String("error", inputErr.Error()))
 			}
 			return
 		}
@@ -87,17 +88,17 @@ func (d *Dispatcher) handleStart(ctx context.Context, bot telegram.BotAPI, msg *
 		ID:       msg.From.ID,
 		Username: msg.From.UserName,
 	}
-	if err := d.userRepo.Upsert(ctx, user); err != nil {
+	if upsertErr := d.userRepo.Upsert(ctx, user); upsertErr != nil {
 		slog.Error("Failed to save user",
 			slog.Int64("user_id", msg.From.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", upsertErr.Error()))
 	}
 
 	text := "Добро пожаловать! Используйте /help, чтобы посмотреть доступные команды."
-	if err := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); err != nil {
+	if sendErr := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); sendErr != nil {
 		slog.Error("Failed to send message",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", sendErr.Error()))
 	}
 
 	slog.Info("Command /start executed", slog.Int64("user_id", msg.From.ID))
@@ -117,10 +118,10 @@ func (d *Dispatcher) handleHelp(_ context.Context, bot telegram.BotAPI, msg *tgb
 		"/untrack <url> - прекратить отслеживание\n" +
 		"/cancel - прервать текущий диалог"
 
-	if err := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); err != nil {
+	if sendErr := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); sendErr != nil {
 		slog.Error("Failed to send message",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", sendErr.Error()))
 	}
 
 	slog.Info("Command /help executed", slog.Int64("user_id", msg.From.ID))
@@ -129,10 +130,10 @@ func (d *Dispatcher) handleHelp(_ context.Context, bot telegram.BotAPI, msg *tgb
 func (d *Dispatcher) handleUnknown(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	text := "Неизвестная команда. Воспользуйтесь /help, чтобы посмотреть список доступных команд."
 
-	if err := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); err != nil {
+	if sendErr := bot.SendMessage(msg.Chat.ID, text, msg.MessageID); sendErr != nil {
 		slog.Error("Failed to send message",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", sendErr.Error()))
 	}
 
 	slog.Warn("Unknown command received",
@@ -142,27 +143,27 @@ func (d *Dispatcher) handleUnknown(_ context.Context, bot telegram.BotAPI, msg *
 
 func (d *Dispatcher) handleTrack(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if d.handler == nil {
-		if err := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); err != nil {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
 
-	if err := d.handler.HandleTrackStart(msg.Chat.ID); err != nil {
+	if startErr := d.handler.HandleTrackStart(msg.Chat.ID); startErr != nil {
 		slog.Error("Failed to start track flow",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", startErr.Error()))
 	}
 }
 
 func (d *Dispatcher) handleList(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if d.handler == nil {
-		if err := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); err != nil {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
@@ -173,65 +174,65 @@ func (d *Dispatcher) handleList(_ context.Context, bot telegram.BotAPI, msg *tgb
 		tag = &t
 	}
 
-	if err := d.handler.HandleList(msg.Chat.ID, tag); err != nil {
+	if listErr := d.handler.HandleList(msg.Chat.ID, tag); listErr != nil {
 		slog.Error("Failed to handle list",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", listErr.Error()))
 	}
 }
 
 func (d *Dispatcher) handleUntrack(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if d.handler == nil {
-		if err := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); err != nil {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
 
 	args := strings.Fields(msg.Text)
-	if len(args) < 2 {
-		if err := bot.SendMessage(msg.Chat.ID, "Укажите ссылку: /untrack <url>", msg.MessageID); err != nil {
+	if len(args) < minCommandArgs {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Укажите ссылку: /untrack <url>", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
 
-	if err := d.handler.HandleUntrack(msg.Chat.ID, args[1]); err != nil {
+	if untrackErr := d.handler.HandleUntrack(msg.Chat.ID, args[1]); untrackErr != nil {
 		slog.Error("Failed to handle untrack",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", untrackErr.Error()))
 	}
 }
 
 func (d *Dispatcher) handleCancel(_ context.Context, bot telegram.BotAPI, msg *tgbotapi.Message) {
 	if d.handler == nil {
-		if err := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); err != nil {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Команда недоступна", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
 
 	session := d.handler.state.Get(msg.Chat.ID)
 	if session.State == StateIdle {
-		if err := bot.SendMessage(msg.Chat.ID, "Нет активного диалога", msg.MessageID); err != nil {
+		if sendErr := bot.SendMessage(msg.Chat.ID, "Нет активного диалога", msg.MessageID); sendErr != nil {
 			slog.Error("Failed to send message",
 				slog.Int64("chat_id", msg.Chat.ID),
-				slog.String("error", err.Error()))
+				slog.String("error", sendErr.Error()))
 		}
 		return
 	}
 
 	d.handler.state.Delete(msg.Chat.ID)
-	if err := bot.SendMessage(msg.Chat.ID, "Операция отменена", msg.MessageID); err != nil {
+	if sendErr := bot.SendMessage(msg.Chat.ID, "Операция отменена", msg.MessageID); sendErr != nil {
 		slog.Error("Failed to send message",
 			slog.Int64("chat_id", msg.Chat.ID),
-			slog.String("error", err.Error()))
+			slog.String("error", sendErr.Error()))
 	}
 }
 
