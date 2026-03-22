@@ -38,6 +38,15 @@ func NewPostgresLinkRepo(db *sql.DB, accessType string) (domain.LinkRepository, 
 	}
 }
 
+func NewPostgresTagRepo(db *sql.DB, accessType string) (domain.TagRepository, error) {
+	switch normalizeAccessType(accessType) {
+	case accessTypeORM:
+		return qbrepo.NewTagRepo(db), nil
+	default:
+		return sqlrepo.NewTagRepo(db), nil
+	}
+}
+
 func normalizeAccessType(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case accessTypeORM:

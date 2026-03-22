@@ -3,6 +3,7 @@ package sqlrepo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -38,6 +39,14 @@ func normalizeTags(tags []string) []string {
 	}
 	sort.Strings(cleaned)
 	return cleaned
+}
+
+func normalizeTag(tag string) (string, error) {
+	normalized := strings.TrimSpace(tag)
+	if normalized == "" {
+		return "", errors.New("tag is empty")
+	}
+	return normalized, nil
 }
 
 func scanLinks(rows *sql.Rows) ([]domain.Link, error) {

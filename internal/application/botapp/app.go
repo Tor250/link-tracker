@@ -52,7 +52,7 @@ func New(cfg *config.Config) (*App, error) {
 		return nil, fmt.Errorf("open postgres: %w", dbErr)
 	}
 
-	if migrateErr := pginfra.Migrate(db); migrateErr != nil {
+	if migrateErr := pginfra.Migrate(cfg.DatabaseURL); migrateErr != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", migrateErr)
 	}

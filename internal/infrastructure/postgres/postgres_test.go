@@ -23,10 +23,10 @@ func TestMigrate_AppliesSchemaOnCleanDatabase(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 
-	require.NoError(t, postgres.Migrate(db))
-	require.NoError(t, postgres.Migrate(db))
+	require.NoError(t, postgres.Migrate(dsn))
+	require.NoError(t, postgres.Migrate(dsn))
 
-	for _, table := range []string{"users", "links", "subscriptions", "link_tags"} {
+	for _, table := range []string{"schema_migrations", "users", "links", "subscriptions", "link_tags"} {
 		require.True(t, tableExists(t, db, table), "table %s should exist after migration", table)
 	}
 }

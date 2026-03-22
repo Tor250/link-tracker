@@ -20,9 +20,12 @@ type repoSuite struct {
 	user      domain.UserRepository
 	chat      domain.ChatRepository
 	links     domain.LinkRepository
+	tags      domain.TagRepository
 	userNF    error
 	chatNF    error
 	linkNF    error
+	tagNF     error
+	tagDup    error
 	duplicate error
 }
 
@@ -32,9 +35,12 @@ func TestPostgresRepositories_SQL(t *testing.T) {
 			user:      sqlrepo.NewUserRepo(db),
 			chat:      sqlrepo.NewChatRepo(db),
 			links:     sqlrepo.NewLinkRepo(db),
+			tags:      sqlrepo.NewTagRepo(db),
 			userNF:    sqlrepo.ErrUserNotFound,
 			chatNF:    sqlrepo.ErrChatNotFound,
 			linkNF:    sqlrepo.ErrLinkNotFound,
+			tagNF:     sqlrepo.ErrTagNotFound,
+			tagDup:    sqlrepo.ErrTagAlreadyExists,
 			duplicate: sqlrepo.ErrLinkAlreadyExists,
 		}
 	})
@@ -46,9 +52,12 @@ func TestPostgresRepositories_QB(t *testing.T) {
 			user:      qbrepo.NewUserRepo(db),
 			chat:      qbrepo.NewChatRepo(db),
 			links:     qbrepo.NewLinkRepo(db),
+			tags:      qbrepo.NewTagRepo(db),
 			userNF:    qbrepo.ErrUserNotFound,
 			chatNF:    qbrepo.ErrChatNotFound,
 			linkNF:    qbrepo.ErrLinkNotFound,
+			tagNF:     qbrepo.ErrTagNotFound,
+			tagDup:    qbrepo.ErrTagAlreadyExists,
 			duplicate: qbrepo.ErrLinkAlreadyExists,
 		}
 	})
@@ -80,6 +89,14 @@ func TestPostgresRepositoryFactory_ChoosesImplementation(t *testing.T) {
 	linkRepo, err = repository.NewPostgresLinkRepo(db, "orm")
 	require.NoError(t, err)
 	assert.IsType(t, &qbrepo.LinkRepo{}, linkRepo)
+
+	tagRepo, err := repository.NewPostgresTagRepo(db, "sql")
+	require.NoError(t, err)
+	assert.IsType(t, &sqlrepo.TagRepo{}, tagRepo)
+
+	tagRepo, err = repository.NewPostgresTagRepo(db, "orm")
+	require.NoError(t, err)
+	assert.IsType(t, &qbrepo.TagRepo{}, tagRepo)
 }
 
 func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
@@ -96,7 +113,7 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 
-	require.NoError(t, postgres.Migrate(db))
+	require.NoError(t, postgres.Migrate(dsn))
 	suite := newSuite(db)
 
 	t.Run("user crud", func(t *testing.T) {
@@ -192,6 +209,39 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 		require.ErrorIs(t, linkErr, suite.linkNF)
 	})
 
+	t.Run("tag crud", func(t *testing.T) {
+		const chatID = int64(501)
+		const linkURL = "https://github.com/test/tags"
+
+		require.NoError(t, suite.chat.Add(chatID))
+		require.NoError(t, suite.links.Add(domain.Link{URL: linkURL, ChatID: chatID}))
+
+		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"}))
+		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "backend"}))
+
+		tags, tagErr := suite.tags.List(chatID, linkURL)
+		require.NoError(t, tagErr)
+		assert.Equal(t, []string{"backend", "go"}, tags)
+
+		dupErr := suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"})
+		require.ErrorIs(t, dupErr, suite.tagDup)
+
+		require.NoError(t, suite.tags.Update(chatID, linkURL, "backend", "platform"))
+
+		tags, tagErr = suite.tags.List(chatID, linkURL)
+		require.NoError(t, tagErr)
+		assert.Equal(t, []string{"go", "platform"}, tags)
+
+		require.NoError(t, suite.tags.Remove(chatID, linkURL, "go"))
+
+		tags, tagErr = suite.tags.List(chatID, linkURL)
+		require.NoError(t, tagErr)
+		assert.Equal(t, []string{"platform"}, tags)
+
+		tagErr = suite.tags.Remove(chatID, linkURL, "missing")
+		require.ErrorIs(t, tagErr, suite.tagNF)
+	})
+
 	t.Run("duplicate link", func(t *testing.T) {
 		const chatID = int64(401)
 		const linkURL = "https://github.com/test/duplicate"
@@ -216,6 +266,6 @@ func TestPostgresMigrate_IsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 
-	require.NoError(t, postgres.Migrate(db))
-	require.NoError(t, postgres.Migrate(db))
+	require.NoError(t, postgres.Migrate(dsn))
+	require.NoError(t, postgres.Migrate(dsn))
 }

@@ -3,25 +3,28 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	// pgx registers the database/sql driver.
+	migrate "github.com/golang-migrate/migrate/v4"
+	// Регистрируем драйвер postgres для golang-migrate.
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
+
+	// Регистрируем драйвер pgx для database/sql.
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"link-tracker/migrations"
 )
 
 const (
-	openTimeout      = 10 * time.Second
-	migrationTimeout = 2 * time.Minute
 	pingTimeout      = 10 * time.Second
 	retryPingTimeout = 2 * time.Second
 	retryPingDelay   = 250 * time.Millisecond
 )
 
-// Open creates a PostgreSQL connection and verifies it is reachable.
+// Open создаёт подключение к PostgreSQL и проверяет, что оно доступно.
 func Open(dsn string) (*sql.DB, error) {
 	db, openErr := sql.Open("pgx", dsn)
 	if openErr != nil {
@@ -36,37 +39,23 @@ func Open(dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Migrate applies embedded SQL migrations to the database.
-func Migrate(db *sql.DB) error {
-	data, readErr := migrations.FS.ReadFile("0001_initial.up.sql")
-	if readErr != nil {
-		return fmt.Errorf("read migration file: %w", readErr)
+// Migrate применяет SQL-миграции из встроенного каталога migrations/ с помощью golang-migrate.
+func Migrate(dsn string) error {
+	source, sourceErr := iofs.New(migrations.FS, ".")
+	if sourceErr != nil {
+		return fmt.Errorf("create migration source: %w", sourceErr)
 	}
 
-	stmts := splitSQLStatements(string(data))
-	if len(stmts) == 0 {
-		return nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), migrationTimeout)
-	defer cancel()
-
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin migration transaction: %w", err)
+	m, migrateErr := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if migrateErr != nil {
+		return fmt.Errorf("create migrator: %w", migrateErr)
 	}
 	defer func() {
-		_ = tx.Rollback()
+		_, _ = m.Close()
 	}()
 
-	for _, stmt := range stmts {
-		if _, execErr := tx.ExecContext(ctx, stmt); execErr != nil {
-			return fmt.Errorf("apply migration statement: %w", execErr)
-		}
-	}
-
-	if commitErr := tx.Commit(); commitErr != nil {
-		return fmt.Errorf("commit migrations: %w", commitErr)
+	if upErr := m.Up(); upErr != nil && !errors.Is(upErr, migrate.ErrNoChange) {
+		return fmt.Errorf("apply migrations: %w", upErr)
 	}
 	return nil
 }
@@ -85,17 +74,4 @@ func pingWithRetry(ctx context.Context, db *sql.DB, timeout time.Duration) error
 		}
 		time.Sleep(retryPingDelay)
 	}
-}
-
-func splitSQLStatements(script string) []string {
-	parts := strings.Split(script, ";")
-	statements := make([]string, 0, len(parts))
-	for _, part := range parts {
-		stmt := strings.TrimSpace(part)
-		if stmt == "" {
-			continue
-		}
-		statements = append(statements, stmt)
-	}
-	return statements
 }

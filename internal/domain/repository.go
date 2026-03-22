@@ -8,6 +8,13 @@ type LinkRepository interface {
 	ListAll() ([]Link, error)
 }
 
+type TagRepository interface {
+	Add(tag Tag) error
+	Update(chatID int64, url, oldTag, newTag string) error
+	Remove(chatID int64, url, tag string) error
+	List(chatID int64, url string) ([]string, error)
+}
+
 type ChatRepository interface {
 	Add(chatID int64) error
 	Remove(chatID int64) error
