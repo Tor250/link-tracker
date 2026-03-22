@@ -14,8 +14,8 @@ import (
 
 func TestBotClient_Notify_Success(t *testing.T) {
 	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		assert.Equal(t, "/updates", w.Header().Get("X-Request-Path"))
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/updates", r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
