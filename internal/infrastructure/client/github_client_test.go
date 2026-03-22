@@ -30,7 +30,7 @@ func TestGitHubClient_GetLastUpdated_Success(t *testing.T) {
 }
 
 func TestGitHubClient_GetLastUpdated_ErrorStatus(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer ts.Close()
@@ -39,6 +39,6 @@ func TestGitHubClient_GetLastUpdated_ErrorStatus(t *testing.T) {
 	client.SetBaseURL(ts.URL)
 
 	_, err := client.GetLastUpdated(context.Background(), "owner", "repo")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "403")
 }

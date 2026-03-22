@@ -27,7 +27,7 @@ func TestLoad_MissingToken(t *testing.T) {
 	os.Unsetenv("APP_TELEGRAM_TOKEN")
 	defer func() {
 		if originalToken != "" {
-			os.Setenv("APP_TELEGRAM_TOKEN", originalToken)
+			t.Setenv("APP_TELEGRAM_TOKEN", originalToken)
 		}
 	}()
 	cfg, err := config.Load()

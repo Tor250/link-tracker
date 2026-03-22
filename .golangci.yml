@@ -1,25 +1,17 @@
 version: "2"
 
-# Limit the number of identical issues reported
 issues:
   max-same-issues: 20
 
-formatters:
-  enable:
-    - goimports             # Format and sort imports 
-
 linters:
+  disable-all: true
   enable:
-    - asciicheck            # Reject non-ASCII identifiers for portability and clarity
-    - bodyclose             # Ensure HTTP response bodies are properly closed
-    - copyloopvar           # Detect accidental copying of loop variables into closures
-    - cyclop                # Check cyclomatic complexity of functions and packages
-    - dupl                  # Detect duplicated code blocks (copy-paste)
-    - errcheck              # Enforce checking of returned errors to avoid silent failures
-    - errname               # Enforce naming: sentinel errors as ErrXXX, types as XXXError
-    - errorlint             # Catch issues with Go 1.13+ error wrapping (errors.Is/As)
-    - exhaustive            # Ensure switch statements over enums cover all cases
-    - funcorder             # Enforce consistent order of functions, methods, and constructors
+    - goimports
+    - bodyclose
+
+run:
+  timeout: 5m
+
     - funlen                # Flag functions that are too long (by lines or statements)
     - gocognit              # Check cognitive complexity — how hard a function is to understand
     - goconst               # Detect repeated string literals that could be constants

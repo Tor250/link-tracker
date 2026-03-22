@@ -50,15 +50,15 @@ func (c *GitHubClient) GetLastUpdated(ctx context.Context, owner, repo string) (
 	if err != nil {
 		return time.Time{}, fmt.Errorf("do request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return time.Time{}, fmt.Errorf("github api returned status %d", resp.StatusCode)
 	}
 
 	var data gitHubRepoResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return time.Time{}, fmt.Errorf("decode response: %w", err)
+	if decodeErr := json.NewDecoder(resp.Body).Decode(&data); decodeErr != nil {
+		return time.Time{}, fmt.Errorf("decode response: %w", decodeErr)
 	}
 
 	return data.UpdatedAt, nil

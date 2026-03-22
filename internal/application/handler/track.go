@@ -22,6 +22,8 @@ func (h *Handler) HandleUserInput(chatID int64, text string) error {
 	}
 
 	switch session.State {
+	case StateIdle:
+		return nil
 	case StateWaitingLink:
 		return h.handleWaitingLink(chatID, text)
 	case StateWaitingTags:
@@ -36,9 +38,8 @@ func (h *Handler) HandleUserInput(chatID int64, text string) error {
 			return h.telegram.SendMessage(chatID, "Диалог прерван. Введите /track для начала заново.", 0)
 		}
 		return h.handleWaitingTags(chatID, text)
-	default:
-		return nil
 	}
+	return nil
 }
 
 func (h *Handler) handleWaitingLink(chatID int64, linkText string) error {

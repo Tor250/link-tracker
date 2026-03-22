@@ -32,7 +32,7 @@ func TestStackOverflowClient_GetLastUpdated_Success(t *testing.T) {
 
 func TestStackOverflowClient_GetLastUpdated_ErrorStatus(t *testing.T) {
 	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer ts.Close()
@@ -41,13 +41,13 @@ func TestStackOverflowClient_GetLastUpdated_ErrorStatus(t *testing.T) {
 	c.SetBaseURL(ts.URL)
 
 	_, err := c.GetLastUpdated(context.Background(), "test")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "429")
 }
 
 func TestStackOverflowClient_GetLastUpdated_EmptyItems(t *testing.T) {
 	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"items":[]}`))
 	}))
@@ -57,6 +57,6 @@ func TestStackOverflowClient_GetLastUpdated_EmptyItems(t *testing.T) {
 	c.SetBaseURL(ts.URL)
 
 	_, err := c.GetLastUpdated(context.Background(), "test")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no items")
 }

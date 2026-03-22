@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -41,23 +42,23 @@ func (c *StackOverflowClient) GetLastUpdated(ctx context.Context, questionID str
 		return time.Time{}, fmt.Errorf("create request: %w", err)
 	}
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("do request: %w", err)
+	resp, respErr := c.httpClient.Do(req)
+	if respErr != nil {
+		return time.Time{}, fmt.Errorf("do request: %w", respErr)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return time.Time{}, fmt.Errorf("stackoverflow api returned status %d", resp.StatusCode)
 	}
 
 	var data stackOverflowResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return time.Time{}, fmt.Errorf("decode response: %w", err)
+	if decodeErr := json.NewDecoder(resp.Body).Decode(&data); decodeErr != nil {
+		return time.Time{}, fmt.Errorf("decode response: %w", decodeErr)
 	}
 
 	if len(data.Items) == 0 {
-		return time.Time{}, fmt.Errorf("no items in response")
+		return time.Time{}, errors.New("no items in response")
 	}
 
 	return time.Unix(data.Items[0].LastActivityDate, 0), nil

@@ -6,6 +6,7 @@ import (
 	"link-tracker/internal/application/handler"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHandleUntrack_Success(t *testing.T) {
@@ -18,7 +19,7 @@ func TestHandleUntrack_Success(t *testing.T) {
 	mockScrapper.On("RemoveLink", "https://github.com/a/b", int64(456)).Return(nil)
 
 	err := h.HandleUntrack(456, "https://github.com/a/b")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "удалена")
 }
 
@@ -30,6 +31,6 @@ func TestHandleUntrack_InvalidURL(t *testing.T) {
 	h := handler.NewHandler(mockTG, state, mockScrapper)
 
 	err := h.HandleUntrack(456, "not-a-url")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "Некорректный")
 }

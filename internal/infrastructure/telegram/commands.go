@@ -6,7 +6,7 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-// Вынес команды для лучшей читаемости main.go.
+// RegisterDefaultCommands registers default commands for the bot.
 func RegisterDefaultCommands(bot *tgbotapi.BotAPI) error {
 	commands := []tgbotapi.BotCommand{
 		{Command: "start", Description: "Начать работу с ботом"},

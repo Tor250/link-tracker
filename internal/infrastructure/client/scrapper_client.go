@@ -59,15 +59,15 @@ func (c *ScrapperHTTPClient) ListLinks(chatID int64, tag *string) ([]domain.Link
 	if err != nil {
 		return nil, fmt.Errorf("do request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("scrapper returned status %d", resp.StatusCode)
 	}
 
 	var links []domain.Link
-	if err := json.NewDecoder(resp.Body).Decode(&links); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+	if decodeErr := json.NewDecoder(resp.Body).Decode(&links); decodeErr != nil {
+		return nil, fmt.Errorf("decode response: %w", decodeErr)
 	}
 	return links, nil
 }
@@ -78,17 +78,17 @@ func (c *ScrapperHTTPClient) post(path string, body interface{}) error {
 		return fmt.Errorf("marshal body: %w", err)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, c.baseURL+path, bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+	req, reqErr := http.NewRequest(http.MethodPost, c.baseURL+path, bytes.NewReader(data))
+	if reqErr != nil {
+		return fmt.Errorf("create request: %w", reqErr)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("do request: %w", err)
+	resp, respErr := c.httpClient.Do(req)
+	if respErr != nil {
+		return fmt.Errorf("do request: %w", respErr)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("scrapper returned status %d", resp.StatusCode)
@@ -102,17 +102,17 @@ func (c *ScrapperHTTPClient) delete(path string, body interface{}) error {
 		return fmt.Errorf("marshal body: %w", err)
 	}
 
-	req, err := http.NewRequest(http.MethodDelete, c.baseURL+path, bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+	req, reqErr := http.NewRequest(http.MethodDelete, c.baseURL+path, bytes.NewReader(data))
+	if reqErr != nil {
+		return fmt.Errorf("create request: %w", reqErr)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("do request: %w", err)
+	resp, respErr := c.httpClient.Do(req)
+	if respErr != nil {
+		return fmt.Errorf("do request: %w", respErr)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("scrapper returned status %d", resp.StatusCode)
@@ -126,11 +126,11 @@ func (c *ScrapperHTTPClient) RegisterChat(chatID int64) error {
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("do request: %w", err)
+	resp, respErr := c.httpClient.Do(req)
+	if respErr != nil {
+		return fmt.Errorf("do request: %w", respErr)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// 200 - зарегистрирован, 400/500 - реальная ошибка
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {

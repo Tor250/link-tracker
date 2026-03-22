@@ -64,13 +64,13 @@ func stringPtr(s string) *string {
 
 func TestScrapperHTTPClient_ListLinks_ErrorStatus(t *testing.T) {
 	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer ts.Close()
 
 	c := client.NewScrapperHTTPClient(ts.URL, ts.Client())
 	_, err := c.ListLinks(123, nil)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "500")
 }
