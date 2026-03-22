@@ -4,42 +4,59 @@
 
 ## Быстрый старт
 
-### 1. Установка зависимостей
+1. **Запусти PostgreSQL:**
+   ```bash
+   docker compose up -d postgres
+   ```
 
-```bash
-go mod tidy
-```
+2. **Установи зависимости:**
+   ```bash
+   go mod tidy
+   ```
 
-### 2. Настройка конфигурации
+3. **Создай `.env` файл:**
+   ```bash
+   APP_TELEGRAM_TOKEN=your_telegram_bot_token
+   LOG_LEVEL=info
+   DATABASE_URL=postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable
+   ACCESS_TYPE=sql
+   SCRAPPER_URL=http://localhost:8080
+   BOT_URL=http://localhost:8081
+   ```
 
-Создай файл `.env` в корне проекта:
+4. **Загрузи переменные и запусти:**
+   ```bash
+   export $(cat .env | xargs)
+   make build
+   ./bin/bot &
+   ./bin/scrapper &
+   ```
 
-```bash
-APP_TELEGRAM_TOKEN=your_telegram_bot_token
-LOG_LEVEL=info
-SCRAPPER_URL=http://localhost:8080
-BOT_URL=http://localhost:8081
-```
+## Переменные окружения
 
+| Переменная | Значение | Описание |
+|-----------|---------|---------|
+| `APP_TELEGRAM_TOKEN` | `your_telegram_bot_token` | Токен Telegram-бота (обязателен для bot) |
+| `DATABASE_URL` | `postgres://...` | Подключение к PostgreSQL (по умолчанию localhost) |
+| `ACCESS_TYPE` | `sql` или `orm` | Способ работы с БД: raw SQL или Query Builder |
+| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` | Уровень логирования (по умолчанию `info`) |
+| `SCRAPPER_URL` | `http://localhost:8080` | Адрес Scrapper для связи через HTTP |
+| `BOT_URL` | `http://localhost:8081` | Адрес Bot для Webhook |
+| `SCRAPPER_TRANSPORT` | `http` или `grpc` | Тип коммуникации Scrapper (по умолчанию HTTP) |
+| `BOT_TRANSPORT` | `http` или `grpc` | Тип коммуникации Bot (по умолчанию HTTP) |
 
-### 3. Загрузка переменных окружения
-```bash
-export $(cat .env | xargs)
-```
+## База данных
 
+Приложение использует **PostgreSQL** для сохранения данных между перезапусками:
+- Пользователи и чаты
+- Ссылки для отслеживания с поддержкой тегов
+- Подписки на ссылки
 
-### 4. Сборка проекта
+Миграции БД применяются **автоматически** при запуске каждого сервиса.
 
-```bash
-make build
-```
-
-### 5. Запуск сервисов
-
-```bash
-./bin/bot &
-./bin/scrapper &
-```
+Поддерживаются **две реализации** работы с БД (выбирается через `ACCESS_TYPE`):
+- `sql` — прямые SQL-запросы
+- `orm` — Query Builder (Squirrel)
 
 ## Тестирование
 
@@ -54,7 +71,6 @@ make test
 Интеграционные тесты используют Testcontainers для запуска реальных сервисов в Docker контейнерах.
 
 ```bash
-# Сборка Docker образа для Scrapper
 make test-integration
 ```
 
