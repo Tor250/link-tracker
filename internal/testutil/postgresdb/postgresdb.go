@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"time"
 
 	// Регистрируем драйвер pgx для database/sql в тестовых хелперах.
@@ -22,6 +23,13 @@ const (
 	retryPingTimeout = 2 * time.Second
 	retryPingDelay   = 250 * time.Millisecond
 )
+
+func postgresImageRef() string {
+	if image := os.Getenv("POSTGRES_IMAGE"); image != "" {
+		return image
+	}
+	return postgresImage
+}
 
 func Start(ctx context.Context) (dsn string, cleanup func(context.Context) error, err error) {
 	container, host, port, err := startContainer(ctx, nil, nil)
@@ -75,7 +83,7 @@ func pingWithRetry(ctx context.Context, db *sql.DB, timeout time.Duration) error
 
 func startContainer(ctx context.Context, networks []string, aliases map[string][]string) (testcontainers.Container, string, string, error) {
 	req := testcontainers.ContainerRequest{
-		Image:        postgresImage,
+		Image:        postgresImageRef(),
 		ExposedPorts: []string{"5432/tcp"},
 		Env: map[string]string{
 			"POSTGRES_DB":       dbName,
