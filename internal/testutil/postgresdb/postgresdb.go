@@ -83,8 +83,9 @@ func pingWithRetry(ctx context.Context, db *sql.DB, timeout time.Duration) error
 
 func startContainer(ctx context.Context, networks []string, aliases map[string][]string) (testcontainers.Container, string, string, error) {
 	req := testcontainers.ContainerRequest{
-		Image:        postgresImageRef(),
-		ExposedPorts: []string{"5432/tcp"},
+		Image:           postgresImageRef(),
+		ExposedPorts:    []string{"5432/tcp"},
+		AlwaysPullImage: true,
 		Env: map[string]string{
 			"POSTGRES_DB":       dbName,
 			"POSTGRES_USER":     dbUser,
