@@ -48,6 +48,7 @@ integration_test:
     - name: docker:dind
       alias: docker
   before_script:
+    - until [ -f /certs/client/ca.pem ]; do echo "Waiting for Docker TLS certs"; sleep 1; done
     - echo "$CI_JOB_TOKEN" | docker login gitlab.education.tbank.ru:443 -u gitlab-ci-token --password-stdin
   script:
     - apk add --no-cache go gcc musl-dev
