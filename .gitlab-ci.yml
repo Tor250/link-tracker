@@ -52,7 +52,6 @@ integration_test:
     - echo "$CI_JOB_TOKEN" | docker login gitlab.education.tbank.ru:443 -u gitlab-ci-token --password-stdin
   script:
     - apk add --no-cache go gcc musl-dev
-    - docker pull ${POSTGRES_IMAGE}
     - docker build -t link-tracker-scrapper:latest -f cmd/scrapper/Dockerfile .
     - go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres ./integration/...
   only:
