@@ -19,7 +19,7 @@ const (
 	dbUser           = "postgres"
 	dbPassword       = "postgres"
 	startupWait      = 120 * time.Second
-	pingTimeout      = 10 * time.Second
+	pingTimeout      = 30 * time.Second
 	retryPingTimeout = 2 * time.Second
 	retryPingDelay   = 250 * time.Millisecond
 )
