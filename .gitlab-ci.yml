@@ -52,7 +52,7 @@ integration_test:
   script:
     - apk add --no-cache go gcc musl-dev
     - docker build -t link-tracker-scrapper:latest -f cmd/scrapper/Dockerfile .
-    - go test -tags=integration -v -count=1 ./integration/...
+    - go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres ./integration/...
   only:
     - merge_requests
     - main
