@@ -1,9 +1,13 @@
 package handler
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 	"strings"
+
+	"link-tracker/internal/domain"
 )
 
 func (h *Handler) HandleTrackStart(chatID int64) error {
@@ -12,10 +16,11 @@ func (h *Handler) HandleTrackStart(chatID int64) error {
 	return h.sendMessage(chatID, "Отправь ссылку для отслеживания:\n(или /cancel для отмены)")
 }
 
-func (h *Handler) HandleUserInput(chatID int64, text string) error {
+func (h *Handler) HandleUserInput(ctx context.Context, chatID int64, text string) error {
 	session := h.state.Get(chatID)
+	command := firstToken(text)
 
-	if text == "/cancel" {
+	if command == "/cancel" {
 		slog.Info("Dialog cancelled by user", slog.Int64("chat_id", chatID))
 		h.state.Delete(chatID)
 		return h.sendMessage(chatID, "Операция отменена")
@@ -27,17 +32,17 @@ func (h *Handler) HandleUserInput(chatID int64, text string) error {
 	case StateWaitingLink:
 		return h.handleWaitingLink(chatID, text)
 	case StateWaitingTags:
-		if text == "/skip" {
-			return h.handleWaitingTags(chatID, text)
+		if command == "/skip" {
+			return h.handleWaitingTags(ctx, chatID, text)
 		}
-		if strings.HasPrefix(text, "/") {
+		if strings.HasPrefix(command, "/") {
 			slog.Info("Dialog interrupted by command",
 				slog.Int64("chat_id", chatID),
 				slog.String("command", text))
 			h.state.Delete(chatID)
 			return h.sendMessage(chatID, "Диалог прерван. Введите /track для начала заново.")
 		}
-		return h.handleWaitingTags(chatID, text)
+		return h.handleWaitingTags(ctx, chatID, text)
 	}
 	return nil
 }
@@ -72,9 +77,9 @@ func (h *Handler) handleWaitingLink(chatID int64, linkText string) error {
 	)
 }
 
-func (h *Handler) handleWaitingTags(chatID int64, input string) error {
+func (h *Handler) handleWaitingTags(ctx context.Context, chatID int64, input string) error {
 	var tags []string
-	if input != "/skip" && strings.TrimSpace(input) != "" {
+	if firstToken(input) != "/skip" && strings.TrimSpace(input) != "" {
 		tags = parseTags(input)
 	}
 
@@ -85,36 +90,23 @@ func (h *Handler) handleWaitingTags(chatID int64, input string) error {
 		slog.String("url", session.Link),
 		slog.Any("tags", tags))
 
-	links, linksErr := h.scrapper.ListLinks(chatID, nil)
-	if linksErr != nil {
-		slog.Warn("Failed to check for duplicates",
-			slog.Int64("chat_id", chatID),
-			slog.String("error", linksErr.Error()))
-	}
-
-	for _, l := range links {
-		if l.URL == session.Link && l.ChatID == chatID {
-			slog.Info("Duplicate link detected",
-				slog.Int64("chat_id", chatID),
-				slog.String("url", session.Link))
-			h.state.Delete(chatID)
-			return h.sendMessage(chatID, "Ссылка уже отслеживается")
-		}
-	}
-
-	if registerErr := h.scrapper.RegisterChat(chatID); registerErr != nil {
+	if registerErr := h.scrapper.RegisterChat(ctx, chatID); registerErr != nil {
 		slog.Warn("Failed to register chat in scrapper",
 			slog.Int64("chat_id", chatID),
-			slog.String("error", registerErr.Error()))
+			slog.Any("error", registerErr))
 	}
 
 	if addErr := h.scrapper.AddLink(session.Link, tags, chatID); addErr != nil {
+		if errors.Is(addErr, domain.ErrLinkAlreadyTracked) {
+			h.state.Delete(chatID)
+			return h.sendMessage(chatID, "Ссылка уже отслеживается")
+		}
 		slog.Error("Failed to add link to scrapper",
 			slog.Int64("chat_id", chatID),
 			slog.String("url", session.Link),
 			slog.Any("tags", tags),
-			slog.String("error", addErr.Error()))
-		return h.sendMessage(chatID, "Ошибка при сохранении ссылки: "+addErr.Error())
+			slog.Any("error", addErr))
+		return h.sendMessage(chatID, "Ошибка при сохранении ссылки")
 	}
 
 	slog.Info("Link successfully added",
@@ -141,4 +133,12 @@ func parseTags(input string) []string {
 		}
 	}
 	return tags
+}
+
+func firstToken(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return ""
+	}
+	return normalizeCommand(fields[0])
 }

@@ -3,10 +3,10 @@ package application
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,30 +41,34 @@ func NewLinkUseCase(
 
 func (uc *LinkUseCase) RegisterChat(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "id")
-	var chatID int64
-	if _, err := fmt.Sscan(idStr, &chatID); err != nil {
-		http.Error(w, "invalid chat id", http.StatusBadRequest)
+	chatID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid chat id")
 		return
 	}
-	if err := uc.chats.Add(chatID); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if addErr := uc.chats.Add(chatID); addErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, addErr.Error())
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func (uc *LinkUseCase) UnregisterChat(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "id")
-	var chatID int64
-	if _, err := fmt.Sscan(idStr, &chatID); err != nil {
-		http.Error(w, "invalid chat id", http.StatusBadRequest)
+	chatID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid chat id")
 		return
 	}
-	if err := uc.chats.Remove(chatID); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	if removeErr := uc.chats.Remove(chatID); removeErr != nil {
+		writeJSONError(w, http.StatusNotFound, removeErr.Error())
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func (uc *LinkUseCase) AddLink(w http.ResponseWriter, r *http.Request) {
@@ -74,27 +78,39 @@ func (uc *LinkUseCase) AddLink(w http.ResponseWriter, r *http.Request) {
 		ChatID int64    `json:"chatId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	req.Link = strings.TrimSpace(req.Link)
 	if req.Link == "" || req.ChatID == 0 {
-		http.Error(w, "link and chatId are required", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "link and chatId are required")
 		return
 	}
 	if _, err := url.ParseRequestURI(req.Link); err != nil {
-		http.Error(w, "invalid url format", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "invalid url format")
 		return
 	}
 
 	exists, existsErr := uc.chats.Exists(req.ChatID)
 	if existsErr != nil {
-		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "failed to check chat: "+existsErr.Error())
 		return
 	}
 	if !exists {
-		http.Error(w, "chat not registered", http.StatusNotFound)
+		writeJSONError(w, http.StatusNotFound, "chat not registered")
 		return
+	}
+
+	existingLinks, listErr := uc.links.List(r.Context(), req.ChatID, nil)
+	if listErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to check duplicates: "+listErr.Error())
+		return
+	}
+	for _, existing := range existingLinks {
+		if existing.URL == req.Link {
+			writeJSONError(w, http.StatusConflict, domain.ErrLinkAlreadyTracked.Error())
+			return
+		}
 	}
 
 	link := domain.Link{
@@ -103,11 +119,13 @@ func (uc *LinkUseCase) AddLink(w http.ResponseWriter, r *http.Request) {
 		ChatID:    req.ChatID,
 		UpdatedAt: time.Now().UTC(),
 	}
-	if addErr := uc.links.Add(link); addErr != nil {
-		http.Error(w, addErr.Error(), http.StatusInternalServerError)
+	if addErr := uc.links.Add(r.Context(), link); addErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, addErr.Error())
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(link)
 }
 
 func (uc *LinkUseCase) RemoveLink(w http.ResponseWriter, r *http.Request) {
@@ -116,38 +134,40 @@ func (uc *LinkUseCase) RemoveLink(w http.ResponseWriter, r *http.Request) {
 		ChatID int64  `json:"chatId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	req.Link = strings.TrimSpace(req.Link)
 	if req.Link == "" || req.ChatID == 0 {
-		http.Error(w, "link and chatId are required", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "link and chatId are required")
 		return
 	}
 
 	exists, existsErr := uc.chats.Exists(req.ChatID)
 	if existsErr != nil {
-		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "failed to check chat: "+existsErr.Error())
 		return
 	}
 	if !exists {
-		http.Error(w, "chat not registered", http.StatusNotFound)
+		writeJSONError(w, http.StatusNotFound, "chat not registered")
 		return
 	}
 
-	if removeErr := uc.links.Remove(req.ChatID, req.Link); removeErr != nil {
-		http.Error(w, removeErr.Error(), http.StatusNotFound)
+	if removeErr := uc.links.Remove(r.Context(), req.ChatID, req.Link); removeErr != nil {
+		writeJSONError(w, http.StatusNotFound, removeErr.Error())
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func (uc *LinkUseCase) ListLinks(w http.ResponseWriter, r *http.Request) {
 	chatIDStr := r.URL.Query().Get("chatId")
-	var chatID int64
-	if _, err := fmt.Sscan(chatIDStr, &chatID); err != nil {
-		http.Error(w, "invalid chatId", http.StatusBadRequest)
+	chatID, err := strconv.ParseInt(chatIDStr, 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid chatId")
 		return
 	}
 
@@ -156,9 +176,9 @@ func (uc *LinkUseCase) ListLinks(w http.ResponseWriter, r *http.Request) {
 		tag = &t
 	}
 
-	links, err := uc.links.List(chatID, tag)
+	links, err := uc.links.List(r.Context(), chatID, tag)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -166,10 +186,16 @@ func (uc *LinkUseCase) ListLinks(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(links)
 }
 
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
-	links, listErr := uc.links.ListAll()
+	links, listErr := uc.links.ListAll(ctx)
 	if listErr != nil {
-		slog.Error("Failed to list links for checking", slog.String("error", listErr.Error()))
+		slog.Error("Failed to list links for checking", slog.Any("error", listErr))
 		return
 	}
 
@@ -201,20 +227,29 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) {
 		slog.Int64("chat_id", link.ChatID))
 
 	if uc.bot != nil {
-		_ = uc.bot.Notify(ctx, domain.LinkUpdate{
+		if notifyErr := uc.bot.Notify(ctx, domain.LinkUpdate{
 			URL:         link.URL,
 			Description: "Update detected",
 			TgChatIDs:   []int64{link.ChatID},
-		})
+		}); notifyErr != nil {
+			slog.Warn("Failed to send notification",
+				slog.String("url", link.URL),
+				slog.Int64("chat_id", link.ChatID),
+				slog.Any("error", notifyErr))
+		}
 	}
 
-	_ = uc.links.Remove(link.ChatID, link.URL)
-	_ = uc.links.Add(domain.Link{
+	if updateErr := uc.links.Update(ctx, domain.Link{
 		URL:       link.URL,
 		Tags:      link.Tags,
 		ChatID:    link.ChatID,
 		UpdatedAt: lastUpdated,
-	})
+	}); updateErr != nil {
+		slog.Error("Failed to update link after notification",
+			slog.String("url", link.URL),
+			slog.Int64("chat_id", link.ChatID),
+			slog.Any("error", updateErr))
+	}
 }
 
 func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool) {
@@ -239,7 +274,7 @@ func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (
 		if err != nil {
 			slog.Warn("Failed to fetch last updated",
 				slog.String("url", link.URL),
-				slog.String("error", err.Error()))
+				slog.Any("error", err))
 			return time.Time{}, false
 		}
 		return lastUpdated, true
@@ -262,7 +297,7 @@ func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (
 		if err != nil {
 			slog.Warn("Failed to fetch last updated",
 				slog.String("url", link.URL),
-				slog.String("error", err.Error()))
+				slog.Any("error", err))
 			return time.Time{}, false
 		}
 		return lastUpdated, true
@@ -306,7 +341,8 @@ func parseStackOverflowID(s string) string {
 	parts := strings.Split(s, "/")
 	for i, p := range parts {
 		if p == "questions" && i+1 < len(parts) {
-			return strings.Split(parts[i+1], "?")[0]
+			id := strings.Split(parts[i+1], "?")[0]
+			return strings.Split(id, "#")[0]
 		}
 	}
 	return ""

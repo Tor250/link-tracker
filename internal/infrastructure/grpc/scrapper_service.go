@@ -47,7 +47,7 @@ func (s *ScrapperService) UnregisterChat(_ context.Context, req *pb.UnregisterCh
 	return &pb.Empty{}, nil
 }
 
-func (s *ScrapperService) AddLink(_ context.Context, req *pb.AddLinkRequest) (*pb.Empty, error) {
+func (s *ScrapperService) AddLink(ctx context.Context, req *pb.AddLinkRequest) (*pb.Empty, error) {
 	chatID := req.GetChatId()
 	link := strings.TrimSpace(req.GetLink())
 	if chatID <= 0 {
@@ -68,7 +68,17 @@ func (s *ScrapperService) AddLink(_ context.Context, req *pb.AddLinkRequest) (*p
 		return nil, notFound("chat", errChatNotRegistered)
 	}
 
-	if err := s.links.Add(domain.Link{
+	existingLinks, listErr := s.links.List(ctx, chatID, nil)
+	if listErr != nil {
+		return nil, internalError("check duplicates", listErr)
+	}
+	for _, existing := range existingLinks {
+		if existing.URL == link {
+			return nil, alreadyExists("link", domain.ErrLinkAlreadyTracked)
+		}
+	}
+
+	if err := s.links.Add(ctx, domain.Link{
 		URL:       link,
 		Tags:      req.GetTags(),
 		ChatID:    chatID,
@@ -80,7 +90,7 @@ func (s *ScrapperService) AddLink(_ context.Context, req *pb.AddLinkRequest) (*p
 	return &pb.Empty{}, nil
 }
 
-func (s *ScrapperService) RemoveLink(_ context.Context, req *pb.RemoveLinkRequest) (*pb.Empty, error) {
+func (s *ScrapperService) RemoveLink(ctx context.Context, req *pb.RemoveLinkRequest) (*pb.Empty, error) {
 	chatID := req.GetChatId()
 	link := strings.TrimSpace(req.GetLink())
 	if chatID <= 0 {
@@ -98,13 +108,13 @@ func (s *ScrapperService) RemoveLink(_ context.Context, req *pb.RemoveLinkReques
 		return nil, notFound("chat", errChatNotRegistered)
 	}
 
-	if err := s.links.Remove(chatID, link); err != nil {
+	if err := s.links.Remove(ctx, chatID, link); err != nil {
 		return nil, notFound("remove link", err)
 	}
 	return &pb.Empty{}, nil
 }
 
-func (s *ScrapperService) ListLinks(_ context.Context, req *pb.ListLinksRequest) (*pb.ListLinksResponse, error) {
+func (s *ScrapperService) ListLinks(ctx context.Context, req *pb.ListLinksRequest) (*pb.ListLinksResponse, error) {
 	if req.GetChatId() <= 0 {
 		return nil, invalidArgument("chat_id must be positive")
 	}
@@ -117,7 +127,7 @@ func (s *ScrapperService) ListLinks(_ context.Context, req *pb.ListLinksRequest)
 		}
 	}
 
-	links, err := s.links.List(req.GetChatId(), tag)
+	links, err := s.links.List(ctx, req.GetChatId(), tag)
 	if err != nil {
 		return nil, internalError("list links", err)
 	}
@@ -141,4 +151,8 @@ func (s *ScrapperService) ListLinks(_ context.Context, req *pb.ListLinksRequest)
 
 func notFound(op string, err error) error {
 	return grpcError{code: codes.NotFound, msg: fmt.Sprintf("%s: %v", op, err)}
+}
+
+func alreadyExists(op string, err error) error {
+	return grpcError{code: codes.AlreadyExists, msg: fmt.Sprintf("%s: %v", op, err)}
 }

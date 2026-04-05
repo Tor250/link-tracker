@@ -19,7 +19,7 @@ type ScrapperHTTPClient struct {
 
 func NewScrapperHTTPClient(baseURL string, httpClient *http.Client) *ScrapperHTTPClient {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{Timeout: defaultHTTPClientTimeout}
 	}
 	return &ScrapperHTTPClient{
 		httpClient: httpClient,
@@ -27,9 +27,9 @@ func NewScrapperHTTPClient(baseURL string, httpClient *http.Client) *ScrapperHTT
 	}
 }
 
-func (c *ScrapperHTTPClient) RegisterChat(chatID int64) error {
+func (c *ScrapperHTTPClient) RegisterChat(ctx context.Context, chatID int64) error {
 	reqURL := fmt.Sprintf("%s/tg-chat/%s", c.baseURL, strconv.FormatInt(chatID, 10))
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, reqURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
@@ -52,7 +52,7 @@ func (c *ScrapperHTTPClient) AddLink(linkURL string, tags []string, chatID int64
 		"tags":   tags,
 		"chatId": chatID,
 	}
-	return c.post("/links", body)
+	return c.doJSONRequest(context.Background(), http.MethodPost, "/links", body, domain.ErrLinkAlreadyTracked)
 }
 
 func (c *ScrapperHTTPClient) RemoveLink(linkURL string, chatID int64) error {
@@ -60,7 +60,7 @@ func (c *ScrapperHTTPClient) RemoveLink(linkURL string, chatID int64) error {
 		"link":   linkURL,
 		"chatId": chatID,
 	}
-	return c.delete("/links", body)
+	return c.doJSONRequest(context.Background(), http.MethodDelete, "/links", body, nil)
 }
 
 func (c *ScrapperHTTPClient) ListLinks(chatID int64, tag *string) ([]domain.Link, error) {
@@ -97,17 +97,13 @@ func (c *ScrapperHTTPClient) ListLinksContext(ctx context.Context, chatID int64,
 	return links, nil
 }
 
-func (c *ScrapperHTTPClient) post(path string, body interface{}) error {
-	return c.postContext(context.Background(), path, body)
-}
-
-func (c *ScrapperHTTPClient) postContext(ctx context.Context, path string, body interface{}) error {
+func (c *ScrapperHTTPClient) doJSONRequest(ctx context.Context, method, path string, body interface{}, conflictErr error) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("marshal body: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
@@ -120,34 +116,9 @@ func (c *ScrapperHTTPClient) postContext(ctx context.Context, path string, body 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("scrapper returned status %d", resp.StatusCode)
-	}
-	return nil
-}
-
-func (c *ScrapperHTTPClient) delete(path string, body interface{}) error {
-	return c.deleteContext(context.Background(), path, body)
-}
-
-func (c *ScrapperHTTPClient) deleteContext(ctx context.Context, path string, body interface{}) error {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return fmt.Errorf("marshal body: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+path, bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("do request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusConflict && conflictErr != nil {
+			return conflictErr
+		}
 		return fmt.Errorf("scrapper returned status %d", resp.StatusCode)
 	}
 	return nil

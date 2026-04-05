@@ -45,16 +45,17 @@ func (m *mockScrapperClient) ListLinks(chatID int64, tag *string) ([]domain.Link
 	return args.Get(0).([]domain.Link), args.Error(1)
 }
 
-func (m *mockScrapperClient) RegisterChat(chatID int64) error {
+func (m *mockScrapperClient) RegisterChat(_ context.Context, chatID int64) error {
 	args := m.Called(chatID)
 	return args.Error(0)
 }
 
-func testMessage(text string) *tgbotapi.Message {
-	return &tgbotapi.Message{
-		Chat: &tgbotapi.Chat{ID: 456},
-		From: &tgbotapi.User{ID: 123},
-		Text: text,
+func testMessage(text string) handler.Message {
+	return handler.Message{
+		ChatID:   456,
+		UserID:   123,
+		Username: "tester",
+		Text:     text,
 	}
 }
 
@@ -78,6 +79,30 @@ func TestHandleStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, user)
 	assert.Equal(t, int64(123), user.ID)
+	assert.Equal(t, "tester", user.Username)
+}
+
+func TestHandleStart_WithBotNameSuffix(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	ctx := context.Background()
+	msg := testMessage("/start@mybot")
+	dispatcher.Handle(ctx, mockTG, msg)
+
+	require.Len(t, mockTG.SentMessages, 1)
+	assert.Contains(t, mockTG.SentMessages[0].Text, "Добро пожаловать")
+
+	user, err := userRepo.Get(ctx, 123)
+	require.NoError(t, err)
+	assert.NotNil(t, user)
+	assert.Equal(t, int64(123), user.ID)
+	assert.Equal(t, "tester", user.Username)
 }
 
 func TestHandleHelp(t *testing.T) {
@@ -197,7 +222,6 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 
 	chatID := int64(456)
 
-	mockScrapper.On("ListLinks", chatID, (*string)(nil)).Return([]domain.Link{}, nil)
 	mockScrapper.On("RegisterChat", chatID).Return(nil)
 	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go", "backend"}, chatID).Return(nil)
 
@@ -214,4 +238,28 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 	mockScrapper.AssertExpectations(t)
 	require.GreaterOrEqual(t, len(mockTG.SentMessages), 3)
 	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "добавлена")
+}
+
+func TestStateMachine_DuplicateTrack(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	chatID := int64(456)
+	mockScrapper.On("RegisterChat", chatID).Return(nil)
+	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go"}, chatID).Return(domain.ErrLinkAlreadyTracked)
+
+	ctx := context.Background()
+	dispatcher.Handle(ctx, mockTG, testMessage("/track"))
+	dispatcher.Handle(ctx, mockTG, testMessage("https://github.com/a/b"))
+	dispatcher.Handle(ctx, mockTG, testMessage("go"))
+
+	assert.Equal(t, handler.StateIdle, state.Get(chatID).State)
+	require.NotEmpty(t, mockTG.SentMessages)
+	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "уже отслеживается")
+	mockScrapper.AssertExpectations(t)
 }

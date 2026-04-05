@@ -20,7 +20,12 @@ func TestScrapperEndpoints_E2E(t *testing.T) {
 	ctx := context.Background()
 
 	req := testcontainers.ContainerRequest{
-		Image:        "link-tracker-scrapper:latest",
+		FromDockerfile: testcontainers.FromDockerfile{
+			Context:    "..",
+			Dockerfile: "Dockerfile",
+			Repo:       "link-tracker-scrapper",
+			Tag:        "latest",
+		},
 		ExposedPorts: []string{"8080/tcp"},
 		WaitingFor: wait.ForHTTP("/links?chatId=1").WithPort("8080").WithStatusCodeMatcher(func(status int) bool {
 			return status == http.StatusBadRequest || status == http.StatusNotFound || status == http.StatusOK

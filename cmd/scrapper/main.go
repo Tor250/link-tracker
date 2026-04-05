@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"link-tracker/internal/application"
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/client"
+	"link-tracker/internal/infrastructure/config"
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/logger"
 	"link-tracker/internal/infrastructure/repository"
@@ -34,28 +34,28 @@ const (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("Scrapper application failed", slog.String("error", err.Error()))
+		slog.Error("Scrapper application failed", slog.Any("error", err))
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	logLevel := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL")))
-	if logLevel == "" {
-		logLevel = "info"
+	cfg, err := config.LoadScrapper()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
 	}
-	slog.SetDefault(logger.New(logLevel))
+	slog.SetDefault(logger.New(cfg.LogLevel))
 
 	linkRepo, chatRepo := newScrapperRepos()
-	ghClient, soClient := newScrapperClients()
+	ghClient, soClient := newScrapperClients(cfg)
 
-	botNotifier, closeBotNotifier, err := buildBotNotifier()
+	botNotifier, closeBotNotifier, err := client.NewBotNotifier(cfg)
 	if err != nil {
 		return fmt.Errorf("initialize bot notifier: %w", err)
 	}
 	defer func() {
 		if closeErr := closeBotNotifier(); closeErr != nil {
-			slog.Warn("Failed to close bot notifier", slog.String("error", closeErr.Error()))
+			slog.Warn("Failed to close bot notifier", slog.Any("error", closeErr))
 		}
 	}()
 
@@ -67,16 +67,14 @@ func run() error {
 		return err
 	}
 
-	httpAddr := getEnvOrDefault("SCRAPPER_HTTP_ADDR", ":8080")
-	httpSrv := &http.Server{Addr: httpAddr, Handler: router}
-	go serveScrapperHTTP(httpSrv, httpAddr)
+	httpSrv := &http.Server{Addr: cfg.ScrapperHTTPAddr, Handler: router}
+	go serveScrapperHTTP(httpSrv, cfg.ScrapperHTTPAddr)
 
-	grpcAddr := getEnvOrDefault("SCRAPPER_GRPC_ADDR", ":8090")
-	scrapperGRPCServer, scrapperGRPCListener, err := startScrapperGRPCServer(grpcAddr, linkRepo, chatRepo)
+	scrapperGRPCServer, scrapperGRPCListener, err := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)
 	if err != nil {
 		return fmt.Errorf("start scrapper grpc server: %w", err)
 	}
-	go serveScrapperGRPC(scrapperGRPCServer, scrapperGRPCListener, grpcAddr)
+	go serveScrapperGRPC(scrapperGRPCServer, scrapperGRPCListener, cfg.ScrapperGRPCAddr)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -84,49 +82,33 @@ func run() error {
 
 	slog.Info("Shutdown signal received, stopping scrapper")
 	if schedErr := scheduler.Shutdown(); schedErr != nil {
-		slog.Warn("Failed to shutdown scheduler", slog.String("error", schedErr.Error()))
+		slog.Warn("Failed to shutdown scheduler", slog.Any("error", schedErr))
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	if shutdownErr := httpSrv.Shutdown(shutdownCtx); shutdownErr != nil {
-		slog.Warn("Failed to shutdown scrapper HTTP server", slog.String("error", shutdownErr.Error()))
+		slog.Warn("Failed to shutdown scrapper HTTP server", slog.Any("error", shutdownErr))
 	}
 	cancel()
 
 	if closeErr := scrapperGRPCListener.Close(); closeErr != nil {
-		slog.Warn("Failed to close scrapper gRPC listener", slog.String("error", closeErr.Error()))
+		slog.Warn("Failed to close scrapper gRPC listener", slog.Any("error", closeErr))
 	}
 	stopGRPCServer(scrapperGRPCServer)
 	return nil
 }
 
-func buildBotNotifier() (domain.BotNotifier, func() error, error) {
-	transport := strings.ToLower(strings.TrimSpace(os.Getenv("BOT_TRANSPORT")))
-	if transport == "grpc" {
-		grpcAddr := getEnvOrDefault("BOT_GRPC_ADDR", "localhost:8091")
-		grpcClient, err := client.NewBotGRPCClient(grpcAddr)
-		if err != nil {
-			return nil, nil, fmt.Errorf("initialize bot grpc client: %w", err)
-		}
-		return grpcClient, grpcClient.Close, nil
-	}
-
-	botBaseURL := getEnvOrDefault("BOT_URL", "http://localhost:8081")
-	httpClient := client.NewBotClient(botBaseURL, http.DefaultClient)
-	return httpClient, func() error { return nil }, nil
-}
-
 func serveScrapperHTTP(httpSrv *http.Server, addr string) {
 	slog.Info("Scrapper HTTP server starting", slog.String("addr", addr))
 	if listenErr := httpSrv.ListenAndServe(); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
-		slog.Error("Scrapper HTTP server failed", slog.String("error", listenErr.Error()))
+		slog.Error("Scrapper HTTP server failed", slog.Any("error", listenErr))
 	}
 }
 
 func serveScrapperGRPC(scrapperGRPCServer *grpc.Server, scrapperGRPCListener net.Listener, addr string) {
 	slog.Info("Scrapper gRPC server starting", slog.String("addr", addr))
 	if serveErr := scrapperGRPCServer.Serve(scrapperGRPCListener); serveErr != nil {
-		slog.Error("Scrapper gRPC server failed", slog.String("error", serveErr.Error()))
+		slog.Error("Scrapper gRPC server failed", slog.Any("error", serveErr))
 	}
 }
 
@@ -164,8 +146,15 @@ func newScrapperRepos() (domain.LinkRepository, domain.ChatRepository) {
 	return repository.NewInMemoryLinkRepo(), repository.NewInMemoryChatRepo()
 }
 
-func newScrapperClients() (domain.GitHubClient, domain.StackOverflowClient) {
-	return client.NewGitHubClient(http.DefaultClient), client.NewStackOverflowClient(http.DefaultClient)
+func newScrapperClients(cfg *config.Config) (domain.GitHubClient, domain.StackOverflowClient) {
+	ghClient := client.NewGitHubClient(nil)
+	ghClient.SetBaseURL(cfg.GitHubBaseURL)
+	ghClient.SetToken(cfg.GitHubToken)
+
+	soClient := client.NewStackOverflowClient(nil)
+	soClient.SetBaseURL(cfg.StackOverflowBaseURL)
+
+	return ghClient, soClient
 }
 
 func buildScrapperRouter(uc *application.LinkUseCase) *chi.Mux {
@@ -196,12 +185,4 @@ func startScrapperScheduler(uc *application.LinkUseCase) (gocron.Scheduler, erro
 	}
 	scheduler.Start()
 	return scheduler, nil
-}
-
-func getEnvOrDefault(key, fallback string) string {
-	value := strings.TrimSpace(os.Getenv(key))
-	if value == "" {
-		return fallback
-	}
-	return value
 }

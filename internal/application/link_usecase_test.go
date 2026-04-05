@@ -19,18 +19,26 @@ import (
 
 type mockLinkRepo struct{ mock.Mock }
 
-func (m *mockLinkRepo) Add(l domain.Link) error            { return m.Called(l).Error(0) }
-func (m *mockLinkRepo) Remove(cid int64, url string) error { return m.Called(cid, url).Error(0) }
-func (m *mockLinkRepo) List(cid int64, tag *string) ([]domain.Link, error) {
-	args := m.Called(cid, tag)
+func (m *mockLinkRepo) Add(ctx context.Context, l domain.Link) error {
+	return m.Called(ctx, l).Error(0)
+}
+func (m *mockLinkRepo) Update(ctx context.Context, l domain.Link) error {
+	return m.Called(ctx, l).Error(0)
+}
+func (m *mockLinkRepo) Remove(ctx context.Context, cid int64, url string) error {
+	args := m.Called(ctx, cid, url)
+	return args.Error(0)
+}
+func (m *mockLinkRepo) List(ctx context.Context, cid int64, tag *string) ([]domain.Link, error) {
+	args := m.Called(ctx, cid, tag)
 	return args.Get(0).([]domain.Link), args.Error(1)
 }
-func (m *mockLinkRepo) FindByURL(url string) ([]domain.Link, error) {
-	args := m.Called(url)
+func (m *mockLinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
+	args := m.Called(ctx, url)
 	return args.Get(0).([]domain.Link), args.Error(1)
 }
-func (m *mockLinkRepo) ListAll() ([]domain.Link, error) {
-	args := m.Called()
+func (m *mockLinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
+	args := m.Called(ctx)
 	return args.Get(0).([]domain.Link), args.Error(1)
 }
 
@@ -62,7 +70,8 @@ func TestLinkUseCase_AddLink_Success(t *testing.T) {
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
 	chatRepo.On("Exists", int64(1)).Return(true, nil)
-	linkRepo.On("Add", mock.MatchedBy(func(l domain.Link) bool {
+	linkRepo.On("List", mock.Anything, int64(1), (*string)(nil)).Return([]domain.Link{}, nil)
+	linkRepo.On("Add", mock.Anything, mock.MatchedBy(func(l domain.Link) bool {
 		return l.URL == "https://github.com/a/b" && l.ChatID == 1 && !l.UpdatedAt.IsZero()
 	})).Return(nil)
 
@@ -73,6 +82,28 @@ func TestLinkUseCase_AddLink_Success(t *testing.T) {
 	uc.AddLink(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+	chatRepo.AssertExpectations(t)
+	linkRepo.AssertExpectations(t)
+}
+
+func TestLinkUseCase_AddLink_Duplicate(t *testing.T) {
+	linkRepo := new(mockLinkRepo)
+	chatRepo := new(mockChatRepo)
+	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
+
+	chatRepo.On("Exists", int64(1)).Return(true, nil)
+	linkRepo.On("List", mock.Anything, int64(1), (*string)(nil)).Return([]domain.Link{
+		{URL: "https://github.com/a/b", ChatID: 1},
+	}, nil)
+
+	body := `{"link":"https://github.com/a/b","tags":["go"],"chatId":1}`
+	req := httptest.NewRequest(http.MethodPost, "/links", bytes.NewReader([]byte(body)))
+	w := httptest.NewRecorder()
+
+	uc.AddLink(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "link already tracked")
 	chatRepo.AssertExpectations(t)
 	linkRepo.AssertExpectations(t)
 }
@@ -99,7 +130,7 @@ func TestLinkUseCase_RemoveLink_Success(t *testing.T) {
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
 	chatRepo.On("Exists", int64(1)).Return(true, nil)
-	linkRepo.On("Remove", int64(1), "https://github.com/a/b").Return(nil)
+	linkRepo.On("Remove", mock.Anything, int64(1), "https://github.com/a/b").Return(nil)
 
 	body := `{"link":"https://github.com/a/b","chatId":1}`
 	req := httptest.NewRequest(http.MethodDelete, "/links", bytes.NewReader([]byte(body)))
@@ -134,7 +165,7 @@ func TestLinkUseCase_RemoveLink_NotFound(t *testing.T) {
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
 	chatRepo.On("Exists", int64(1)).Return(true, nil)
-	linkRepo.On("Remove", int64(1), "https://missing").Return(errors.New("not found"))
+	linkRepo.On("Remove", mock.Anything, int64(1), "https://missing").Return(errors.New("not found"))
 
 	body := `{"link":"https://missing","chatId":1}`
 	req := httptest.NewRequest(http.MethodDelete, "/links", bytes.NewReader([]byte(body)))
@@ -152,7 +183,7 @@ func TestLinkUseCase_ListLinks_WithTagFilter(t *testing.T) {
 	uc := NewLinkUseCase(linkRepo, nil, nil, nil, nil)
 
 	expected := []domain.Link{{URL: "https://a.com", Tags: []string{"work"}}}
-	linkRepo.On("List", int64(1), mock.MatchedBy(func(t *string) bool {
+	linkRepo.On("List", mock.Anything, int64(1), mock.MatchedBy(func(t *string) bool {
 		return t != nil && *t == "work"
 	})).Return(expected, nil)
 
@@ -177,15 +208,14 @@ func TestCheckAllLinks_GitHub_UpdateDetected(t *testing.T) {
 	newTime := time.Now()
 	testURL := "https://github.com/owner/repo"
 
-	linkRepo.On("ListAll").Return([]domain.Link{
+	linkRepo.On("ListAll", mock.Anything).Return([]domain.Link{
 		{URL: testURL, ChatID: 1, UpdatedAt: oldTime, Tags: []string{}},
 	}, nil)
 	gh.On("GetLastUpdated", mock.Anything, "owner", "repo").Return(newTime, nil)
 	bot.On("Notify", mock.Anything, mock.MatchedBy(func(u domain.LinkUpdate) bool {
 		return strings.TrimSpace(u.URL) == testURL && len(u.TgChatIDs) == 1
 	})).Return(nil)
-	linkRepo.On("Remove", int64(1), testURL).Return(nil)
-	linkRepo.On("Add", mock.MatchedBy(func(l domain.Link) bool {
+	linkRepo.On("Update", mock.Anything, mock.MatchedBy(func(l domain.Link) bool {
 		return strings.TrimSpace(l.URL) == testURL &&
 			l.ChatID == 1 &&
 			l.UpdatedAt.Equal(newTime)
@@ -203,7 +233,7 @@ func TestCheckAllLinks_APIError_Continues(t *testing.T) {
 	gh := new(mockGHClient)
 	uc := NewLinkUseCase(linkRepo, nil, gh, nil, nil)
 
-	linkRepo.On("ListAll").Return([]domain.Link{
+	linkRepo.On("ListAll", mock.Anything).Return([]domain.Link{
 		{URL: "https://github.com/owner/repo", ChatID: 1},
 	}, nil)
 	gh.On("GetLastUpdated", mock.Anything, "owner", "repo").Return(time.Time{}, errors.New("rate limited"))
@@ -230,4 +260,9 @@ func TestLinkUseCase_RegisterChat_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	chatRepo.AssertExpectations(t)
+}
+
+func TestParseStackOverflowID_StripsQueryAndFragment(t *testing.T) {
+	id := parseStackOverflowID("https://stackoverflow.com/questions/12345/title?utm_source=test#answer-1")
+	assert.Equal(t, "12345", id)
 }

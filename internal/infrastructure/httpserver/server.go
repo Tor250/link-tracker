@@ -34,19 +34,19 @@ func NewServer(sender TelegramSender) *Server {
 
 func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
 	var update domain.LinkUpdate
 	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
-		slog.Warn("Invalid JSON in /updates", slog.String("error", err.Error()))
-		http.Error(w, "bad request: invalid json", http.StatusBadRequest)
+		slog.Warn("Invalid JSON in /updates", slog.Any("error", err))
+		writeJSONError(w, http.StatusBadRequest, "bad request: invalid json")
 		return
 	}
 
 	if strings.TrimSpace(update.URL) == "" || len(update.TgChatIDs) == 0 {
-		http.Error(w, "bad request: url and tgChatIds are required", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "bad request: url and tgChatIds are required")
 		return
 	}
 
@@ -54,10 +54,18 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 		if err := s.sender.SendMessage(chatID, fmt.Sprintf("Обновление: %s", update.URL), 0); err != nil {
 			slog.Error("Failed to send notification",
 				slog.Int64("chat_id", chatID),
-				slog.String("error", err.Error()))
+				slog.Any("error", err))
 		}
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

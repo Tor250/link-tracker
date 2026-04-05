@@ -73,3 +73,28 @@ func TestScrapperService_RemoveLink_UnknownChat(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, codes.NotFound, status.Code(err))
 }
+
+func TestScrapperService_AddLink_Duplicate(t *testing.T) {
+	t.Parallel()
+
+	linkRepo := repository.NewInMemoryLinkRepo()
+	chatRepo := repository.NewInMemoryChatRepo()
+	svc := grpcinfra.NewScrapperService(linkRepo, chatRepo)
+	ctx := context.Background()
+
+	_, err := svc.RegisterChat(ctx, &pb.RegisterChatRequest{ChatId: 1})
+	require.NoError(t, err)
+
+	_, err = svc.AddLink(ctx, &pb.AddLinkRequest{
+		ChatId: 1,
+		Link:   "https://github.com/owner/repo",
+	})
+	require.NoError(t, err)
+
+	_, err = svc.AddLink(ctx, &pb.AddLinkRequest{
+		ChatId: 1,
+		Link:   "https://github.com/owner/repo",
+	})
+	require.Error(t, err)
+	assert.Equal(t, codes.AlreadyExists, status.Code(err))
+}

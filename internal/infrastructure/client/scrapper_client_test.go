@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/client"
 
 	"github.com/stretchr/testify/assert"
@@ -24,6 +25,18 @@ func TestScrapperHTTPClient_AddLink_Success(t *testing.T) {
 	c := client.NewScrapperHTTPClient(ts.URL, ts.Client())
 	err := c.AddLink("https://github.com/test/repo", []string{"go"}, 123)
 	assert.NoError(t, err)
+}
+
+func TestScrapperHTTPClient_AddLink_Conflict(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer ts.Close()
+
+	c := client.NewScrapperHTTPClient(ts.URL, ts.Client())
+	err := c.AddLink("https://github.com/test/repo", []string{"go"}, 123)
+	require.ErrorIs(t, err, domain.ErrLinkAlreadyTracked)
 }
 
 func TestScrapperHTTPClient_RemoveLink_Success(t *testing.T) {

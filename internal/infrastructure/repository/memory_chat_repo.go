@@ -5,6 +5,8 @@ import (
 	"sync"
 )
 
+var ErrChatNotFound = errors.New("chat not found")
+
 type InMemoryChatRepo struct {
 	mu    sync.RWMutex
 	chats map[int64]bool
@@ -27,7 +29,7 @@ func (r *InMemoryChatRepo) Remove(chatID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.chats[chatID] {
-		return errors.New("chat not found")
+		return ErrChatNotFound
 	}
 	delete(r.chats, chatID)
 	return nil

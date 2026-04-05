@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
 
+const defaultHTTPClientTimeout = 10 * time.Second
+
 type GitHubClient struct {
 	httpClient *http.Client
 	baseURL    string
+	token      string
 }
 
 type gitHubRepoResponse struct {
@@ -21,7 +23,7 @@ type gitHubRepoResponse struct {
 
 func NewGitHubClient(httpClient *http.Client) *GitHubClient {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{Timeout: defaultHTTPClientTimeout}
 	}
 	return &GitHubClient{
 		httpClient: httpClient,
@@ -33,6 +35,10 @@ func (c *GitHubClient) SetBaseURL(url string) {
 	c.baseURL = strings.TrimSpace(url)
 }
 
+func (c *GitHubClient) SetToken(token string) {
+	c.token = strings.TrimSpace(token)
+}
+
 func (c *GitHubClient) GetLastUpdated(ctx context.Context, owner, repo string) (time.Time, error) {
 	url := fmt.Sprintf("%s/repos/%s/%s", c.baseURL, owner, repo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -42,8 +48,8 @@ func (c *GitHubClient) GetLastUpdated(ctx context.Context, owner, repo string) (
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 	req.Header.Set("User-Agent", "LinkTracker-Bot")
 
-	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
-		req.Header.Set("Authorization", "token "+token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "token "+c.token)
 	}
 
 	resp, err := c.httpClient.Do(req)

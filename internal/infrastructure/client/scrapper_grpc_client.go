@@ -9,7 +9,9 @@ import (
 	"link-tracker/internal/domain"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 type ScrapperGRPCClient struct {
@@ -41,8 +43,8 @@ func (c *ScrapperGRPCClient) Close() error {
 	return nil
 }
 
-func (c *ScrapperGRPCClient) RegisterChat(chatID int64) error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+func (c *ScrapperGRPCClient) RegisterChat(ctx context.Context, chatID int64) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	_, err := c.client.RegisterChat(ctx, &pb.RegisterChatRequest{ChatId: chatID})
@@ -62,6 +64,9 @@ func (c *ScrapperGRPCClient) AddLink(linkURL string, tags []string, chatID int64
 		ChatId: chatID,
 	})
 	if err != nil {
+		if status.Code(err) == codes.AlreadyExists {
+			return domain.ErrLinkAlreadyTracked
+		}
 		return fmt.Errorf("add link: %w", err)
 	}
 	return nil
