@@ -4,6 +4,15 @@ import (
 	"sync"
 )
 
+// Message - минимальная внутренняя модель сообщения Telegram.
+type Message struct {
+	ChatID    int64
+	UserID    int64
+	Username  string
+	Text      string
+	MessageID int
+}
+
 // BotState представляет состояния диалога
 type BotState int
 

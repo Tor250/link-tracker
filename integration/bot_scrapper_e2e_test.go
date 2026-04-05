@@ -97,7 +97,7 @@ func startScrapperContainer(ctx context.Context, t *testing.T, networkName, data
 	req := testcontainers.ContainerRequest{
 		FromDockerfile: testcontainers.FromDockerfile{
 			Context:    "..",
-			Dockerfile: "cmd/scrapper/Dockerfile",
+			Dockerfile: "Dockerfile",
 		},
 		Env: map[string]string{
 			"DATABASE_URL":       databaseURL,

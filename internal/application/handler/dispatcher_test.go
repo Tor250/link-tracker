@@ -45,16 +45,17 @@ func (m *mockScrapperClient) ListLinks(chatID int64, tag *string) ([]domain.Link
 	return args.Get(0).([]domain.Link), args.Error(1)
 }
 
-func (m *mockScrapperClient) RegisterChat(chatID int64) error {
-	args := m.Called(chatID)
+func (m *mockScrapperClient) RegisterChat(ctx context.Context, chatID int64) error {
+	args := m.Called(ctx, chatID)
 	return args.Error(0)
 }
 
-func testMessage(text string) *tgbotapi.Message {
-	return &tgbotapi.Message{
-		Chat: &tgbotapi.Chat{ID: 456},
-		From: &tgbotapi.User{ID: 123},
-		Text: text,
+func testMessage(text string) handler.Message {
+	return handler.Message{
+		ChatID:   456,
+		UserID:   123,
+		Username: "tester",
+		Text:     text,
 	}
 }
 
@@ -68,8 +69,7 @@ func TestHandleStart(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/start")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/start"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "Добро пожаловать")
@@ -78,6 +78,7 @@ func TestHandleStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, user)
 	assert.Equal(t, int64(123), user.ID)
+	assert.Equal(t, "tester", user.Username)
 }
 
 func TestHandleHelp(t *testing.T) {
@@ -90,8 +91,7 @@ func TestHandleHelp(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/help")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/help"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "/start")
@@ -109,8 +109,7 @@ func TestHandleUnknown(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/unknown")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/unknown"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "Неизвестная команда")
@@ -126,8 +125,7 @@ func TestHandleEmptyMessage(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage(""))
 
 	assert.Empty(t, mockTG.SentMessages)
 }
@@ -142,8 +140,7 @@ func TestHandleTrack_StartsDialog(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/track")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/track"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "Отправь ссылку")
@@ -161,8 +158,7 @@ func TestHandleList_WithNoLinks(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/list")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/list"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "нет отслеживаемых ссылок")
@@ -179,8 +175,7 @@ func TestHandleUntrack_MissingURL(t *testing.T) {
 	dispatcher := handler.NewDispatcher(userRepo, h)
 
 	ctx := context.Background()
-	msg := testMessage("/untrack")
-	dispatcher.Handle(ctx, mockTG, msg)
+	dispatcher.Handle(ctx, mockTG, testMessage("/untrack"))
 
 	require.Len(t, mockTG.SentMessages, 1)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "Укажите ссылку")
@@ -197,8 +192,7 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 
 	chatID := int64(456)
 
-	mockScrapper.On("ListLinks", chatID, (*string)(nil)).Return([]domain.Link{}, nil)
-	mockScrapper.On("RegisterChat", chatID).Return(nil)
+	mockScrapper.On("RegisterChat", mock.Anything, chatID).Return(nil)
 	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go", "backend"}, chatID).Return(nil)
 
 	ctx := context.Background()

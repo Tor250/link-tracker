@@ -1,8 +1,9 @@
 package repository
 
 import (
-	"errors"
 	"sync"
+
+	"link-tracker/internal/domain"
 )
 
 type InMemoryChatRepo struct {
@@ -27,7 +28,7 @@ func (r *InMemoryChatRepo) Remove(chatID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.chats[chatID] {
-		return errors.New("chat not found")
+		return domain.ErrChatNotFound
 	}
 	delete(r.chats, chatID)
 	return nil

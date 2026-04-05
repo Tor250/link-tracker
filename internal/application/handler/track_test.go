@@ -1,12 +1,14 @@
 package handler_test
 
 import (
+	"context"
 	"testing"
 
 	"link-tracker/internal/application/handler"
 	"link-tracker/internal/domain"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,7 +34,7 @@ func TestHandleUserInput_Cancel(t *testing.T) {
 	mockScrapper := &mockScrapperClient{}
 	h := handler.NewHandler(mockTG, state, mockScrapper)
 
-	err := h.HandleUserInput(456, "/cancel")
+	err := h.HandleUserInput(context.Background(), 456, "/cancel")
 	require.NoError(t, err)
 	assert.Equal(t, handler.StateIdle, state.Get(456).State)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "отменена")
@@ -50,13 +52,12 @@ func TestHandleWaitingTags_DuplicateLink(t *testing.T) {
 		Link:  "https://github.com/a/b",
 	})
 
-	mockScrapper.On("ListLinks", int64(456), (*string)(nil)).Return([]domain.Link{
-		{URL: "https://github.com/a/b", ChatID: 456},
-	}, nil)
+	mockScrapper.On("RegisterChat", mock.Anything, int64(456)).Return(nil)
+	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go", "backend"}, int64(456)).Return(domain.ErrLinkAlreadyTracked)
 
-	err := h.HandleUserInput(456, "go, backend")
+	err := h.HandleUserInput(context.Background(), 456, "go, backend")
 	require.NoError(t, err)
 	assert.Contains(t, mockTG.SentMessages[0].Text, "уже отслеживается")
 	assert.Equal(t, handler.StateIdle, state.Get(456).State)
-	mockScrapper.AssertNotCalled(t, "AddLink")
+	mockScrapper.AssertExpectations(t)
 }

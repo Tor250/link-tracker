@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/telegram"
 )
@@ -10,7 +12,7 @@ type ScrapperClient interface {
 	AddLink(linkURL string, tags []string, chatID int64) error
 	RemoveLink(linkURL string, chatID int64) error
 	ListLinks(chatID int64, tag *string) ([]domain.Link, error)
-	RegisterChat(chatID int64) error
+	RegisterChat(ctx context.Context, chatID int64) error
 }
 
 // Handler содержит логику обработки команд track/list/untrack

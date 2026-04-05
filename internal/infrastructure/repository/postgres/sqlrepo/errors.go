@@ -1,12 +1,16 @@
 package sqlrepo
 
-import "errors"
+import (
+	"errors"
+
+	"link-tracker/internal/domain"
+)
 
 var (
 	ErrUserNotFound      = errors.New("user not found")
-	ErrChatNotFound      = errors.New("chat not found")
+	ErrChatNotFound      = domain.ErrChatNotFound
 	ErrLinkNotFound      = errors.New("link not found")
-	ErrLinkAlreadyExists = errors.New("link already exists")
+	ErrLinkAlreadyExists = domain.ErrLinkAlreadyTracked
 	ErrTagNotFound       = errors.New("tag not found")
 	ErrTagAlreadyExists  = errors.New("tag already exists")
 )

@@ -21,11 +21,11 @@ type Server struct {
 	mux    *http.ServeMux
 }
 
-func NewServer(sender TelegramSender) *Server {
+func NewServer(sender TelegramSender, addr string) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
 		sender: sender,
-		srv:    &http.Server{Addr: ":8081", Handler: mux},
+		srv:    &http.Server{Addr: addr, Handler: mux},
 		mux:    mux,
 	}
 	mux.HandleFunc("/updates", s.HandleUpdates)
@@ -34,19 +34,19 @@ func NewServer(sender TelegramSender) *Server {
 
 func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
 	var update domain.LinkUpdate
 	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
-		slog.Warn("Invalid JSON in /updates", slog.String("error", err.Error()))
-		http.Error(w, "bad request: invalid json", http.StatusBadRequest)
+		slog.Warn("Invalid JSON in /updates", slog.Any("error", err))
+		writeJSONError(w, http.StatusBadRequest, "bad request: invalid json")
 		return
 	}
 
 	if strings.TrimSpace(update.URL) == "" || len(update.TgChatIDs) == 0 {
-		http.Error(w, "bad request: url and tgChatIds are required", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "bad request: url and tgChatIds are required")
 		return
 	}
 
@@ -54,10 +54,10 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 		if err := s.sender.SendMessage(chatID, fmt.Sprintf("Обновление: %s", update.URL), 0); err != nil {
 			slog.Error("Failed to send notification",
 				slog.Int64("chat_id", chatID),
-				slog.String("error", err.Error()))
+				slog.Any("error", err))
 		}
 	}
-	w.WriteHeader(http.StatusOK)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -77,4 +77,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("shutdown server: %w", err)
 	}
 	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
 }

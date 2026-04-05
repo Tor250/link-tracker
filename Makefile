@@ -39,6 +39,6 @@ test:
 .PHONY: test-integration
 test-integration:
 	@echo "Building Docker image for Scrapper..."
-	@docker build -t link-tracker-scrapper:latest -f cmd/scrapper/Dockerfile .
+	@docker build -t link-tracker-scrapper:latest -f Dockerfile .
 	@echo "Running integration tests..."
 	@go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres ./integration/...

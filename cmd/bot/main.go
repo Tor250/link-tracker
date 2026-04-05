@@ -12,7 +12,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("Bot application failed", slog.String("error", err.Error()))
+		slog.Error("Bot application failed", slog.Any("error", err))
 		os.Exit(1)
 	}
 }
