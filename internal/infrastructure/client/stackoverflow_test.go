@@ -60,3 +60,42 @@ func TestStackOverflowClient_GetLastUpdated_EmptyItems(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no items")
 }
+
+func TestStackOverflowClient_GetSnapshot_Success(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/questions/test123":
+			assert.Equal(t, "stackoverflow", r.URL.Query().Get("site"))
+			assert.Equal(t, "withbody", r.URL.Query().Get("filter"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"items":[{"title":"How to test snapshots?"}]}`))
+		case "/questions/test123/answers":
+			assert.Equal(t, "stackoverflow", r.URL.Query().Get("site"))
+			assert.Equal(t, "activity", r.URL.Query().Get("sort"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{
+				"items":[
+					{
+						"body":"<p>Hello <strong>world</strong></p><br>more text",
+						"creation_date":1705315800,
+						"owner":{"display_name":"alice"}
+					}
+				]
+			}`))
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer ts.Close()
+
+	c := client.NewStackOverflowClient(ts.Client())
+	c.SetBaseURL(ts.URL)
+
+	got, err := c.GetSnapshot(context.Background(), "test123")
+	require.NoError(t, err)
+	assert.Contains(t, got.Description, "StackOverflow ответ")
+	assert.Contains(t, got.Description, "How to test snapshots?")
+	assert.Contains(t, got.Description, "alice")
+	assert.Contains(t, got.Description, "Hello world")
+}

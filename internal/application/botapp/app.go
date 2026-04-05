@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -41,8 +40,10 @@ type App struct {
 	bot                 telegram.BotAPI
 	dispatcher          *handler.Dispatcher
 	httpSrv             *httpserver.Server
+	httpAddr            string
 	grpcServer          *grpc.Server
 	grpcListener        net.Listener
+	grpcAddr            string
 	updates             <-chan tgbotapi.Update
 }
 
@@ -73,10 +74,10 @@ func New(cfg *config.Config) (*App, error) {
 
 	bot := telegram.NewBotWrapper(tgBot)
 	if cmdErr := telegram.RegisterDefaultCommands(tgBot); cmdErr != nil {
-		slog.Warn("Failed to register bot commands", slog.String("error", cmdErr.Error()))
+		slog.Warn("Failed to register bot commands", slog.Any("error", cmdErr))
 	}
 
-	scrapperClient, closeScrapperClient, clientErr := buildScrapperClient()
+	scrapperClient, closeScrapperClient, clientErr := client.NewScrapperClient(cfg)
 	if clientErr != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize scrapper client: %w", clientErr)
@@ -84,9 +85,8 @@ func New(cfg *config.Config) (*App, error) {
 
 	dispatcher := newBotDispatcher(userRepo, bot, scrapperClient)
 
-	httpSrv := httpserver.NewServer(bot)
-	grpcAddr := getEnvOrDefault("BOT_GRPC_ADDR", ":8091")
-	grpcServer, grpcListener, grpcErr := startBotGRPCServer(grpcAddr, bot)
+	httpSrv := httpserver.NewServer(bot, cfg.BotHTTPAddr)
+	grpcServer, grpcListener, grpcErr := startBotGRPCServer(cfg.BotGRPCAddr, bot)
 	if grpcErr != nil {
 		_ = closeScrapperClient()
 		_ = db.Close()
@@ -100,16 +100,17 @@ func New(cfg *config.Config) (*App, error) {
 		bot:                 bot,
 		dispatcher:          dispatcher,
 		httpSrv:             httpSrv,
+		httpAddr:            cfg.BotHTTPAddr,
 		grpcServer:          grpcServer,
 		grpcListener:        grpcListener,
+		grpcAddr:            cfg.BotGRPCAddr,
 		updates:             newBotUpdates(tgBot),
 	}, nil
 }
 
 func (a *App) Run() error {
-	httpAddr := getEnvOrDefault("BOT_HTTP_ADDR", ":8081")
-	go serveBotHTTP(a.httpSrv, httpAddr)
-	go serveBotGRPC(a.grpcServer, a.grpcListener, getEnvOrDefault("BOT_GRPC_ADDR", ":8091"))
+	go serveBotHTTP(a.httpSrv, a.httpAddr)
+	go serveBotGRPC(a.grpcServer, a.grpcListener, a.grpcAddr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -132,7 +133,7 @@ func (a *App) Run() error {
 			if update.Message == nil {
 				continue
 			}
-			a.dispatcher.Handle(ctx, a.bot, update.Message)
+			a.dispatcher.Handle(ctx, a.bot, toHandlerMessage(update.Message))
 		}
 	}
 }
@@ -140,12 +141,12 @@ func (a *App) Run() error {
 func (a *App) Close() {
 	if a.closeScrapperClient != nil {
 		if closeErr := a.closeScrapperClient(); closeErr != nil {
-			slog.Warn("Failed to close scrapper client", slog.String("error", closeErr.Error()))
+			slog.Warn("Failed to close scrapper client", slog.Any("error", closeErr))
 		}
 	}
 	if a.db != nil {
 		if closeErr := a.db.Close(); closeErr != nil {
-			slog.Warn("Failed to close postgres connection", slog.String("error", closeErr.Error()))
+			slog.Warn("Failed to close postgres connection", slog.Any("error", closeErr))
 		}
 	}
 }
@@ -153,43 +154,27 @@ func (a *App) Close() {
 func (a *App) shutdown() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	if shutdownErr := a.httpSrv.Shutdown(shutdownCtx); shutdownErr != nil {
-		slog.Warn("Failed to shutdown HTTP server", slog.String("error", shutdownErr.Error()))
+		slog.Warn("Failed to shutdown HTTP server", slog.Any("error", shutdownErr))
 	}
 	cancel()
 
 	if closeErr := a.grpcListener.Close(); closeErr != nil {
-		slog.Warn("Failed to close bot gRPC listener", slog.String("error", closeErr.Error()))
+		slog.Warn("Failed to close bot gRPC listener", slog.Any("error", closeErr))
 	}
 	stopGRPCServer(a.grpcServer)
-}
-
-func buildScrapperClient() (handler.ScrapperClient, func() error, error) {
-	transport := strings.ToLower(strings.TrimSpace(os.Getenv("SCRAPPER_TRANSPORT")))
-	if transport == "grpc" {
-		grpcAddr := getEnvOrDefault("SCRAPPER_GRPC_ADDR", "localhost:8090")
-		grpcClient, err := client.NewScrapperGRPCClient(grpcAddr)
-		if err != nil {
-			return nil, nil, fmt.Errorf("initialize scrapper grpc client: %w", err)
-		}
-		return grpcClient, grpcClient.Close, nil
-	}
-
-	scrapperURL := getEnvOrDefault("SCRAPPER_URL", "http://localhost:8080")
-	httpClient := client.NewScrapperHTTPClient(scrapperURL, http.DefaultClient)
-	return httpClient, func() error { return nil }, nil
 }
 
 func serveBotHTTP(httpSrv *httpserver.Server, addr string) {
 	slog.Info("Bot HTTP server starting", slog.String("addr", addr))
 	if startErr := httpSrv.Start(addr); startErr != nil && !errors.Is(startErr, http.ErrServerClosed) {
-		slog.Error("Bot HTTP server failed", slog.String("error", startErr.Error()))
+		slog.Error("Bot HTTP server failed", slog.Any("error", startErr))
 	}
 }
 
 func serveBotGRPC(botGRPCServer *grpc.Server, botGRPCListener net.Listener, addr string) {
 	slog.Info("Bot gRPC server starting", slog.String("addr", addr))
 	if serveErr := botGRPCServer.Serve(botGRPCListener); serveErr != nil {
-		slog.Error("Bot gRPC server failed", slog.String("error", serveErr.Error()))
+		slog.Error("Bot gRPC server failed", slog.Any("error", serveErr))
 	}
 }
 
@@ -231,10 +216,15 @@ func newBotUpdates(tgBot *tgbotapi.BotAPI) <-chan tgbotapi.Update {
 	return tgBot.GetUpdatesChan(u)
 }
 
-func getEnvOrDefault(key, fallback string) string {
-	value := strings.TrimSpace(os.Getenv(key))
-	if value == "" {
-		return fallback
+func toHandlerMessage(msg *tgbotapi.Message) handler.Message {
+	handlerMsg := handler.Message{
+		ChatID:    msg.Chat.ID,
+		Text:      msg.Text,
+		MessageID: msg.MessageID,
 	}
-	return value
+	if msg.From != nil {
+		handlerMsg.UserID = msg.From.ID
+		handlerMsg.Username = msg.From.UserName
+	}
+	return handlerMsg
 }

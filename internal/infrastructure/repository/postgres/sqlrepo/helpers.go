@@ -158,3 +158,23 @@ func linkQuery(baseCondition string, args ...interface{}) (string, []interface{}
 	`, baseCondition)
 	return query, args
 }
+
+func linkQueryPage(baseCondition string, limit, offset int, args ...interface{}) (string, []interface{}) {
+	const pageParamCount = 2
+	query := fmt.Sprintf(`
+		SELECT
+			l.url,
+			s.chat_id,
+			s.updated_at,
+			COALESCE(string_agg(DISTINCT lt.tag, ',' ORDER BY lt.tag), '') AS tags_csv
+		FROM subscriptions s
+		JOIN links l ON l.id = s.link_id
+		LEFT JOIN link_tags lt ON lt.chat_id = s.chat_id AND lt.link_id = s.link_id
+		WHERE %s
+		GROUP BY l.url, s.chat_id, s.updated_at, s.link_id
+		ORDER BY l.url, s.chat_id
+		LIMIT $%d OFFSET $%d
+	`, baseCondition, len(args)+1, len(args)+pageParamCount)
+	args = append(args, limit, offset)
+	return query, args
+}

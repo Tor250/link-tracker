@@ -49,7 +49,7 @@ func TestScrapperGRPCClient_Flow(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	err = c.RegisterChat(1)
+	err = c.RegisterChat(context.Background(), 1)
 	require.NoError(t, err)
 
 	err = c.AddLink("https://github.com/owner/repo", []string{"work"}, 1)
@@ -89,7 +89,7 @@ func TestScrapperGRPCClient_AddLink_InvalidURL(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	err = c.RegisterChat(1)
+	err = c.RegisterChat(context.Background(), 1)
 	require.NoError(t, err)
 
 	err = c.AddLink("not-a-url", nil, 1)

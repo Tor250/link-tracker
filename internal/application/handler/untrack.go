@@ -12,7 +12,7 @@ func (h *Handler) HandleUntrack(chatID int64, linkURL string) error {
 		slog.Warn("Failed to remove link",
 			slog.Int64("chat_id", chatID),
 			slog.String("url", linkURL),
-			slog.String("error", removeErr.Error()))
+			slog.Any("error", removeErr))
 		return h.sendMessage(chatID, "Не удалось удалить ссылку. Проверьте, что она отслеживается")
 	}
 

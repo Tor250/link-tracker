@@ -42,3 +42,32 @@ func TestGitHubClient_GetLastUpdated_ErrorStatus(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "403")
 }
+
+func TestGitHubClient_GetSnapshot_Success(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/repos/testowner/testrepo/issues", r.URL.Path)
+		assert.Equal(t, "application/vnd.github.v3+json", r.Header.Get("Accept"))
+		assert.Equal(t, "LinkTracker-Bot", r.Header.Get("User-Agent"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`[
+			{
+				"title":"Fix bug",
+				"body":"<p>Hello world</p>",
+				"created_at":"2024-01-15T10:30:00Z",
+				"user":{"login":"octocat"},
+				"pull_request":{}
+			}
+		]`))
+	}))
+	defer ts.Close()
+
+	client := NewGitHubClient(ts.Client())
+	client.SetBaseURL(ts.URL)
+
+	got, err := client.GetSnapshot(context.Background(), "testowner", "testrepo")
+	require.NoError(t, err)
+	assert.Contains(t, got.Description, "GitHub PR")
+	assert.Contains(t, got.Description, "Fix bug")
+	assert.Contains(t, got.Description, "octocat")
+	assert.Contains(t, got.Description, "Hello world")
+}

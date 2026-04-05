@@ -19,7 +19,7 @@ type ScrapperHTTPClient struct {
 
 func NewScrapperHTTPClient(baseURL string, httpClient *http.Client) *ScrapperHTTPClient {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = newHTTPClient()
 	}
 	return &ScrapperHTTPClient{
 		httpClient: httpClient,
@@ -27,9 +27,9 @@ func NewScrapperHTTPClient(baseURL string, httpClient *http.Client) *ScrapperHTT
 	}
 }
 
-func (c *ScrapperHTTPClient) RegisterChat(chatID int64) error {
+func (c *ScrapperHTTPClient) RegisterChat(ctx context.Context, chatID int64) error {
 	reqURL := fmt.Sprintf("%s/tg-chat/%s", c.baseURL, strconv.FormatInt(chatID, 10))
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, reqURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
@@ -52,7 +52,7 @@ func (c *ScrapperHTTPClient) AddLink(linkURL string, tags []string, chatID int64
 		"tags":   tags,
 		"chatId": chatID,
 	}
-	return c.post("/links", body)
+	return c.postWithConflict("/links", body)
 }
 
 func (c *ScrapperHTTPClient) RemoveLink(linkURL string, chatID int64) error {
@@ -97,11 +97,11 @@ func (c *ScrapperHTTPClient) ListLinksContext(ctx context.Context, chatID int64,
 	return links, nil
 }
 
-func (c *ScrapperHTTPClient) post(path string, body interface{}) error {
-	return c.postContext(context.Background(), path, body)
+func (c *ScrapperHTTPClient) postWithConflict(path string, body interface{}) error {
+	return c.postWithConflictContext(context.Background(), path, body)
 }
 
-func (c *ScrapperHTTPClient) postContext(ctx context.Context, path string, body interface{}) error {
+func (c *ScrapperHTTPClient) postWithConflictContext(ctx context.Context, path string, body interface{}) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("marshal body: %w", err)
@@ -119,10 +119,14 @@ func (c *ScrapperHTTPClient) postContext(ctx context.Context, path string, body 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusConflict:
+		return domain.ErrLinkAlreadyTracked
+	default:
 		return fmt.Errorf("scrapper returned status %d", resp.StatusCode)
 	}
-	return nil
 }
 
 func (c *ScrapperHTTPClient) delete(path string, body interface{}) error {

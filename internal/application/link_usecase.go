@@ -2,17 +2,15 @@ package application
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"link-tracker/internal/domain"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type LinkUseCase struct {
@@ -21,6 +19,29 @@ type LinkUseCase struct {
 	gh    domain.GitHubClient
 	so    domain.StackOverflowClient
 	bot   domain.BotNotifier
+
+	checkBatchSize int
+	checkWorkers   int
+}
+
+const defaultCheckBatchSize = 100
+
+type LinkUseCaseOption func(*LinkUseCase)
+
+func WithCheckBatchSize(batchSize int) LinkUseCaseOption {
+	return func(uc *LinkUseCase) {
+		if batchSize > 0 {
+			uc.checkBatchSize = batchSize
+		}
+	}
+}
+
+func WithCheckWorkers(workers int) LinkUseCaseOption {
+	return func(uc *LinkUseCase) {
+		if workers > 0 {
+			uc.checkWorkers = workers
+		}
+	}
 }
 
 func NewLinkUseCase(
@@ -29,161 +50,215 @@ func NewLinkUseCase(
 	gh domain.GitHubClient,
 	so domain.StackOverflowClient,
 	bot domain.BotNotifier,
+	opts ...LinkUseCaseOption,
 ) *LinkUseCase {
-	return &LinkUseCase{
-		links: links,
-		chats: chats,
-		gh:    gh,
-		so:    so,
-		bot:   bot,
+	uc := &LinkUseCase{
+		links:          links,
+		chats:          chats,
+		gh:             gh,
+		so:             so,
+		bot:            bot,
+		checkBatchSize: defaultCheckBatchSize,
+		checkWorkers:   1,
 	}
+	for _, opt := range opts {
+		opt(uc)
+	}
+	return uc
 }
 
-func (uc *LinkUseCase) RegisterChat(w http.ResponseWriter, r *http.Request) {
-	idStr := chi.URLParam(r, "id")
-	var chatID int64
-	if _, err := fmt.Sscan(idStr, &chatID); err != nil {
-		http.Error(w, "invalid chat id", http.StatusBadRequest)
-		return
-	}
+func (uc *LinkUseCase) RegisterChat(ctx context.Context, chatID int64) error {
+	_ = ctx
 	if err := uc.chats.Add(chatID); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return fmt.Errorf("add chat: %w", err)
 	}
-	w.WriteHeader(http.StatusOK)
+	return nil
 }
 
-func (uc *LinkUseCase) UnregisterChat(w http.ResponseWriter, r *http.Request) {
-	idStr := chi.URLParam(r, "id")
-	var chatID int64
-	if _, err := fmt.Sscan(idStr, &chatID); err != nil {
-		http.Error(w, "invalid chat id", http.StatusBadRequest)
-		return
-	}
+func (uc *LinkUseCase) UnregisterChat(ctx context.Context, chatID int64) error {
+	_ = ctx
 	if err := uc.chats.Remove(chatID); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
+		return fmt.Errorf("remove chat: %w", err)
 	}
-	w.WriteHeader(http.StatusOK)
+	return nil
 }
 
-func (uc *LinkUseCase) AddLink(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Link   string   `json:"link"`
-		Tags   []string `json:"tags"`
-		ChatID int64    `json:"chatId"`
+func (uc *LinkUseCase) AddLink(ctx context.Context, chatID int64, linkURL string, tags []string) (domain.Link, error) {
+	normalizedURL := strings.TrimSpace(linkURL)
+	if normalizedURL == "" {
+		return domain.Link{}, domain.ErrInvalidLink
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	req.Link = strings.TrimSpace(req.Link)
-	if req.Link == "" || req.ChatID == 0 {
-		http.Error(w, "link and chatId are required", http.StatusBadRequest)
-		return
-	}
-	if _, err := url.ParseRequestURI(req.Link); err != nil {
-		http.Error(w, "invalid url format", http.StatusBadRequest)
-		return
+	if _, err := url.ParseRequestURI(normalizedURL); err != nil {
+		return domain.Link{}, domain.ErrInvalidLink
 	}
 
-	exists, existsErr := uc.chats.Exists(req.ChatID)
+	exists, existsErr := uc.chats.Exists(chatID)
 	if existsErr != nil {
-		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
-		return
+		return domain.Link{}, fmt.Errorf("check chat exists: %w", existsErr)
 	}
 	if !exists {
-		http.Error(w, "chat not registered", http.StatusNotFound)
-		return
+		return domain.Link{}, domain.ErrChatNotFound
 	}
 
 	link := domain.Link{
-		URL:       req.Link,
-		Tags:      req.Tags,
-		ChatID:    req.ChatID,
+		URL:       normalizedURL,
+		Tags:      append([]string(nil), tags...),
+		ChatID:    chatID,
 		UpdatedAt: time.Now().UTC(),
 	}
-	if addErr := uc.links.Add(link); addErr != nil {
-		http.Error(w, addErr.Error(), http.StatusInternalServerError)
-		return
+	if addErr := uc.links.Add(ctx, link); addErr != nil {
+		if errors.Is(addErr, domain.ErrLinkAlreadyTracked) {
+			return domain.Link{}, domain.ErrLinkAlreadyTracked
+		}
+		return domain.Link{}, fmt.Errorf("add link: %w", addErr)
 	}
-	w.WriteHeader(http.StatusOK)
+	return link, nil
 }
 
-func (uc *LinkUseCase) RemoveLink(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Link   string `json:"link"`
-		ChatID int64  `json:"chatId"`
+func (uc *LinkUseCase) RemoveLink(ctx context.Context, chatID int64, linkURL string) error {
+	normalizedURL := strings.TrimSpace(linkURL)
+	if normalizedURL == "" {
+		return domain.ErrInvalidLink
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	req.Link = strings.TrimSpace(req.Link)
-	if req.Link == "" || req.ChatID == 0 {
-		http.Error(w, "link and chatId are required", http.StatusBadRequest)
-		return
+	if _, err := url.ParseRequestURI(normalizedURL); err != nil {
+		return domain.ErrInvalidLink
 	}
 
-	exists, existsErr := uc.chats.Exists(req.ChatID)
+	exists, existsErr := uc.chats.Exists(chatID)
 	if existsErr != nil {
-		http.Error(w, "failed to check chat: "+existsErr.Error(), http.StatusInternalServerError)
-		return
+		return fmt.Errorf("check chat exists: %w", existsErr)
 	}
 	if !exists {
-		http.Error(w, "chat not registered", http.StatusNotFound)
-		return
+		return domain.ErrChatNotFound
 	}
 
-	if removeErr := uc.links.Remove(req.ChatID, req.Link); removeErr != nil {
-		http.Error(w, removeErr.Error(), http.StatusNotFound)
-		return
+	if removeErr := uc.links.Remove(ctx, chatID, normalizedURL); removeErr != nil {
+		return fmt.Errorf("remove link: %w", removeErr)
 	}
-	w.WriteHeader(http.StatusOK)
+	return nil
 }
 
-func (uc *LinkUseCase) ListLinks(w http.ResponseWriter, r *http.Request) {
-	chatIDStr := r.URL.Query().Get("chatId")
-	var chatID int64
-	if _, err := fmt.Sscan(chatIDStr, &chatID); err != nil {
-		http.Error(w, "invalid chatId", http.StatusBadRequest)
-		return
-	}
-
-	var tag *string
-	if t := strings.TrimSpace(r.URL.Query().Get("tag")); t != "" {
-		tag = &t
-	}
-
-	links, err := uc.links.List(chatID, tag)
+func (uc *LinkUseCase) ListLinks(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
+	links, err := uc.links.List(ctx, chatID, tag)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("list links: %w", err)
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(links)
+	return links, nil
 }
 
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
-	links, listErr := uc.links.ListAll()
-	if listErr != nil {
-		slog.Error("Failed to list links for checking", slog.String("error", listErr.Error()))
-		return
+	batchSize := uc.checkBatchSize
+	if batchSize <= 0 {
+		batchSize = 1
+	}
+	workers := uc.checkWorkers
+	if workers <= 0 {
+		workers = 1
 	}
 
-	slog.Debug("Starting link check cycle", slog.Int("count", len(links)))
+	for offset := 0; ; offset += batchSize {
+		links, listErr := uc.links.ListPage(ctx, batchSize, offset)
+		if listErr != nil {
+			slog.Error("Failed to list links for checking",
+				slog.Int("offset", offset),
+				slog.Any("error", listErr))
+			return
+		}
+		if len(links) == 0 {
+			return
+		}
 
-	for _, link := range links {
-		uc.checkLink(ctx, link)
+		slog.Debug("Starting link check batch",
+			slog.Int("count", len(links)),
+			slog.Int("offset", offset))
+
+		failures := uc.processBatch(ctx, links, workers)
+		if len(failures) > 0 {
+			for _, failure := range failures {
+				slog.Warn("Failed to process link",
+					slog.String("url", failure.link.URL),
+					slog.Int64("chat_id", failure.link.ChatID),
+					slog.Any("error", failure.err))
+				if uc.bot != nil {
+					_ = uc.bot.Notify(ctx, domain.LinkUpdate{
+						URL:         failure.link.URL,
+						Description: "Не удалось обработать ссылку",
+						TgChatIDs:   []int64{failure.link.ChatID},
+					})
+				}
+			}
+		}
+
+		if len(links) < batchSize {
+			return
+		}
 	}
 }
 
-func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) {
-	lastUpdated, ok := uc.fetchLastUpdated(ctx, link)
-	if !ok {
-		return
+type linkCheckFailure struct {
+	link domain.Link
+	err  error
+}
+
+func (uc *LinkUseCase) processBatch(ctx context.Context, batch []domain.Link, workers int) []linkCheckFailure {
+	if workers <= 1 || len(batch) <= 1 {
+		return uc.processBatchSequential(ctx, batch)
+	}
+
+	workerCount := workers
+	if workerCount > len(batch) {
+		workerCount = len(batch)
+	}
+
+	jobs := make(chan domain.Link)
+	failures := make(chan linkCheckFailure, len(batch))
+
+	var wg sync.WaitGroup
+	for range workerCount {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for link := range jobs {
+				if err := uc.checkLink(ctx, link); err != nil {
+					failures <- linkCheckFailure{link: link, err: err}
+				}
+			}
+		}()
+	}
+
+	go func() {
+		for _, link := range batch {
+			jobs <- link
+		}
+		close(jobs)
+		wg.Wait()
+		close(failures)
+	}()
+
+	results := make([]linkCheckFailure, 0, len(batch))
+	for failure := range failures {
+		results = append(results, failure)
+	}
+	return results
+}
+
+func (uc *LinkUseCase) processBatchSequential(ctx context.Context, batch []domain.Link) []linkCheckFailure {
+	results := make([]linkCheckFailure, 0)
+	for _, link := range batch {
+		if err := uc.checkLink(ctx, link); err != nil {
+			results = append(results, linkCheckFailure{link: link, err: err})
+		}
+	}
+	return results
+}
+
+func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
+	lastUpdated, supported, err := uc.fetchLastUpdated(ctx, link)
+	if err != nil {
+		return err
+	}
+	if !supported {
+		return nil
 	}
 
 	slog.Debug("Comparing timestamps",
@@ -193,31 +268,71 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) {
 
 	if !lastUpdated.After(link.UpdatedAt) {
 		slog.Debug("No update detected", slog.String("url", link.URL))
-		return
+		return nil
 	}
+
+	updatedLink := link
+	updatedLink.UpdatedAt = lastUpdated
+	if updateErr := uc.links.Update(ctx, updatedLink); updateErr != nil {
+		return fmt.Errorf("update link: %w", updateErr)
+	}
+
+	notification, err := uc.fetchNotification(ctx, link)
+	if err != nil {
+		return err
+	}
+	notification.URL = link.URL
+	notification.TgChatIDs = []int64{link.ChatID}
 
 	slog.Info("Update detected, sending notification",
 		slog.String("url", link.URL),
 		slog.Int64("chat_id", link.ChatID))
 
 	if uc.bot != nil {
-		_ = uc.bot.Notify(ctx, domain.LinkUpdate{
-			URL:         link.URL,
-			Description: "Update detected",
-			TgChatIDs:   []int64{link.ChatID},
-		})
+		if notifyErr := uc.bot.Notify(ctx, notification); notifyErr != nil {
+			return fmt.Errorf("notify update: %w", notifyErr)
+		}
 	}
 
-	_ = uc.links.Remove(link.ChatID, link.URL)
-	_ = uc.links.Add(domain.Link{
-		URL:       link.URL,
-		Tags:      link.Tags,
-		ChatID:    link.ChatID,
-		UpdatedAt: lastUpdated,
-	})
+	return nil
 }
 
-func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool) {
+func (uc *LinkUseCase) fetchNotification(ctx context.Context, link domain.Link) (domain.LinkUpdate, error) {
+	switch {
+	case isGitHubURL(link.URL):
+		owner, repo := parseGitHubURL(link.URL)
+		if owner == "" || repo == "" {
+			return domain.LinkUpdate{}, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
+		}
+		if uc.gh == nil {
+			return domain.LinkUpdate{}, errors.New("GitHub client is not configured")
+		}
+
+		snapshot, err := uc.gh.GetSnapshot(ctx, owner, repo)
+		if err != nil {
+			return domain.LinkUpdate{}, fmt.Errorf("fetch GitHub snapshot: %w", err)
+		}
+		return snapshot, nil
+	case isStackOverflowURL(link.URL):
+		questionID := parseStackOverflowID(link.URL)
+		if questionID == "" {
+			return domain.LinkUpdate{}, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
+		}
+		if uc.so == nil {
+			return domain.LinkUpdate{}, errors.New("StackOverflow client is not configured")
+		}
+
+		snapshot, err := uc.so.GetSnapshot(ctx, questionID)
+		if err != nil {
+			return domain.LinkUpdate{}, fmt.Errorf("fetch StackOverflow snapshot: %w", err)
+		}
+		return snapshot, nil
+	default:
+		return domain.LinkUpdate{}, nil
+	}
+}
+
+func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool, error) {
 	switch {
 	case isGitHubURL(link.URL):
 		owner, repo := parseGitHubURL(link.URL)
@@ -227,22 +342,17 @@ func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (
 			slog.String("repo", repo))
 
 		if owner == "" || repo == "" {
-			slog.Warn("Failed to parse GitHub URL", slog.String("url", link.URL))
-			return time.Time{}, false
+			return time.Time{}, true, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
 		}
 		if uc.gh == nil {
-			slog.Warn("GitHub client is not configured")
-			return time.Time{}, false
+			return time.Time{}, true, errors.New("GitHub client is not configured")
 		}
 
 		lastUpdated, err := uc.gh.GetLastUpdated(ctx, owner, repo)
 		if err != nil {
-			slog.Warn("Failed to fetch last updated",
-				slog.String("url", link.URL),
-				slog.String("error", err.Error()))
-			return time.Time{}, false
+			return time.Time{}, true, fmt.Errorf("fetch GitHub last updated: %w", err)
 		}
-		return lastUpdated, true
+		return lastUpdated, true, nil
 	case isStackOverflowURL(link.URL):
 		questionID := parseStackOverflowID(link.URL)
 		slog.Debug("Checking StackOverflow link",
@@ -250,25 +360,20 @@ func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (
 			slog.String("question_id", questionID))
 
 		if questionID == "" {
-			slog.Warn("Failed to parse StackOverflow URL", slog.String("url", link.URL))
-			return time.Time{}, false
+			return time.Time{}, true, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
 		}
 		if uc.so == nil {
-			slog.Warn("StackOverflow client is not configured")
-			return time.Time{}, false
+			return time.Time{}, true, errors.New("StackOverflow client is not configured")
 		}
 
 		lastUpdated, err := uc.so.GetLastUpdated(ctx, questionID)
 		if err != nil {
-			slog.Warn("Failed to fetch last updated",
-				slog.String("url", link.URL),
-				slog.String("error", err.Error()))
-			return time.Time{}, false
+			return time.Time{}, true, fmt.Errorf("fetch StackOverflow last updated: %w", err)
 		}
-		return lastUpdated, true
+		return lastUpdated, true, nil
 	default:
 		slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
-		return time.Time{}, false
+		return time.Time{}, false, nil
 	}
 }
 
@@ -303,6 +408,7 @@ func parseGitHubURL(s string) (owner, repo string) {
 }
 
 func parseStackOverflowID(s string) string {
+	s = strings.Split(s, "#")[0]
 	parts := strings.Split(s, "/")
 	for i, p := range parts {
 		if p == "questions" && i+1 < len(parts) {

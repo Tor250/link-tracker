@@ -46,6 +46,8 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, "info", cfg.LogLevel)
 	assert.Equal(t, "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable", cfg.DatabaseURL)
 	assert.Equal(t, "sql", cfg.AccessType)
+	assert.Equal(t, 100, cfg.CheckBatchSize)
+	assert.Equal(t, 4, cfg.CheckWorkers)
 }
 
 func TestLoadScrapper_WithoutToken(t *testing.T) {
@@ -54,4 +56,18 @@ func TestLoadScrapper_WithoutToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cfg.TelegramToken)
 	assert.Equal(t, "postgres://example:example@localhost:5432/test?sslmode=disable", cfg.DatabaseURL)
+}
+
+func TestLoadScrapper_BatchSizeNormalization(t *testing.T) {
+	t.Setenv("SCRAPPER_BATCH_SIZE", "10")
+	t.Setenv("SCRAPPER_WORKERS", "0")
+	cfg, err := config.LoadScrapper()
+	require.NoError(t, err)
+	assert.Equal(t, 50, cfg.CheckBatchSize)
+	assert.Equal(t, 4, cfg.CheckWorkers)
+
+	t.Setenv("SCRAPPER_BATCH_SIZE", "900")
+	cfg, err = config.LoadScrapper()
+	require.NoError(t, err)
+	assert.Equal(t, 500, cfg.CheckBatchSize)
 }

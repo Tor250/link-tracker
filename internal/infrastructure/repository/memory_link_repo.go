@@ -1,7 +1,10 @@
 package repository
 
 import (
+	"context"
 	"errors"
+	"sort"
+
 	"link-tracker/internal/domain"
 	"sync"
 )
@@ -17,23 +20,40 @@ func NewInMemoryLinkRepo() *InMemoryLinkRepo {
 	}
 }
 
-func (r *InMemoryLinkRepo) Add(link domain.Link) error {
+func (r *InMemoryLinkRepo) Add(_ context.Context, link domain.Link) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	storedLink := cloneLink(link)
 	for i := range r.links[link.URL] {
 		if r.links[link.URL][i].ChatID == link.ChatID {
-			r.links[link.URL][i].Tags = link.Tags
-			if !link.UpdatedAt.IsZero() {
-				r.links[link.URL][i].UpdatedAt = link.UpdatedAt
-			}
-			return nil
+			return domain.ErrLinkAlreadyTracked
 		}
 	}
-	r.links[link.URL] = append(r.links[link.URL], link)
+	r.links[link.URL] = append(r.links[link.URL], storedLink)
 	return nil
 }
 
-func (r *InMemoryLinkRepo) Remove(chatID int64, url string) error {
+func (r *InMemoryLinkRepo) Update(_ context.Context, link domain.Link) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	storedLink := cloneLink(link)
+	links, ok := r.links[link.URL]
+	if !ok {
+		r.links[link.URL] = []domain.Link{storedLink}
+		return nil
+	}
+	for i := range links {
+		if links[i].ChatID == link.ChatID {
+			links[i] = storedLink
+			r.links[link.URL] = links
+			return nil
+		}
+	}
+	r.links[link.URL] = append(links, storedLink)
+	return nil
+}
+
+func (r *InMemoryLinkRepo) Remove(_ context.Context, chatID int64, url string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	links, ok := r.links[url]
@@ -52,13 +72,50 @@ func (r *InMemoryLinkRepo) Remove(chatID int64, url string) error {
 	return errors.New("link not found for chat")
 }
 
-func (r *InMemoryLinkRepo) List(chatID int64, tag *string) ([]domain.Link, error) {
+func (r *InMemoryLinkRepo) List(_ context.Context, chatID int64, tag *string) ([]domain.Link, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var result []domain.Link
-	for _, links := range r.links {
+	return filterLinks(r.links, chatID, tag, 0, 0), nil
+}
+
+func (r *InMemoryLinkRepo) FindByURL(_ context.Context, url string) ([]domain.Link, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if links, ok := r.links[url]; ok {
+		copied := make([]domain.Link, 0, len(links))
+		for _, link := range links {
+			copied = append(copied, cloneLink(link))
+		}
+		return copied, nil
+	}
+	return nil, errors.New("not found")
+}
+
+func (r *InMemoryLinkRepo) ListPage(_ context.Context, limit, offset int) ([]domain.Link, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return filterLinks(r.links, 0, nil, limit, offset), nil
+}
+
+func (r *InMemoryLinkRepo) ListAll(_ context.Context) ([]domain.Link, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return filterLinks(r.links, 0, nil, 0, 0), nil
+}
+
+func cloneLink(link domain.Link) domain.Link {
+	cloned := link
+	if len(link.Tags) > 0 {
+		cloned.Tags = append([]string(nil), link.Tags...)
+	}
+	return cloned
+}
+
+func filterLinks(source map[string][]domain.Link, chatID int64, tag *string, limit, offset int) []domain.Link {
+	flat := make([]domain.Link, 0)
+	for _, links := range source {
 		for _, l := range links {
-			if l.ChatID != chatID {
+			if chatID != 0 && l.ChatID != chatID {
 				continue
 			}
 			if tag != nil {
@@ -73,27 +130,23 @@ func (r *InMemoryLinkRepo) List(chatID int64, tag *string) ([]domain.Link, error
 					continue
 				}
 			}
-			result = append(result, l)
+			flat = append(flat, cloneLink(l))
 		}
 	}
-	return result, nil
-}
 
-func (r *InMemoryLinkRepo) FindByURL(url string) ([]domain.Link, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if links, ok := r.links[url]; ok {
-		return links, nil
-	}
-	return nil, errors.New("not found")
-}
+	sort.SliceStable(flat, func(i, j int) bool {
+		if flat[i].URL == flat[j].URL {
+			return flat[i].ChatID < flat[j].ChatID
+		}
+		return flat[i].URL < flat[j].URL
+	})
 
-func (r *InMemoryLinkRepo) ListAll() ([]domain.Link, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var result []domain.Link
-	for _, links := range r.links {
-		result = append(result, links...)
+	if offset > len(flat) {
+		return nil
 	}
-	return result, nil
+	flat = flat[offset:]
+	if limit > 0 && limit < len(flat) {
+		flat = flat[:limit]
+	}
+	return append([]domain.Link(nil), flat...)
 }

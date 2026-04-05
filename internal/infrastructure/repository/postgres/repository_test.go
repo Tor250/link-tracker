@@ -157,6 +157,7 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 	})
 
 	t.Run("link crud", func(t *testing.T) {
+		ctx := context.Background()
 		const chatOne = int64(301)
 		const chatTwo = int64(302)
 		const linkURL = "https://github.com/test/repo"
@@ -165,58 +166,59 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 		require.NoError(t, suite.chat.Add(chatTwo))
 
 		firstLink := domain.Link{URL: linkURL, ChatID: chatOne, Tags: []string{"go", "backend"}}
-		require.NoError(t, suite.links.Add(firstLink))
+		require.NoError(t, suite.links.Add(ctx, firstLink))
 
-		linkList, linkErr := suite.links.List(chatOne, nil)
+		linkList, linkErr := suite.links.List(ctx, chatOne, nil)
 		require.NoError(t, linkErr)
 		require.Len(t, linkList, 1)
 		assert.Equal(t, linkURL, linkList[0].URL)
 		assert.Equal(t, []string{"backend", "go"}, linkList[0].Tags)
 
 		tag := "go"
-		filteredLinks, linkErr := suite.links.List(chatOne, &tag)
+		filteredLinks, linkErr := suite.links.List(ctx, chatOne, &tag)
 		require.NoError(t, linkErr)
 		require.Len(t, filteredLinks, 1)
 		assert.Equal(t, linkURL, filteredLinks[0].URL)
 
-		linksByURL, linkErr := suite.links.FindByURL(linkURL)
+		linksByURL, linkErr := suite.links.FindByURL(ctx, linkURL)
 		require.NoError(t, linkErr)
 		require.Len(t, linksByURL, 1)
 		assert.Equal(t, chatOne, linksByURL[0].ChatID)
 
 		secondLink := domain.Link{URL: linkURL, ChatID: chatTwo, Tags: []string{"go"}}
-		require.NoError(t, suite.links.Add(secondLink))
+		require.NoError(t, suite.links.Add(ctx, secondLink))
 
-		linksByURL, linkErr = suite.links.FindByURL(linkURL)
+		linksByURL, linkErr = suite.links.FindByURL(ctx, linkURL)
 		require.NoError(t, linkErr)
 		require.Len(t, linksByURL, 2)
 
-		all, linkErr := suite.links.ListAll()
+		all, linkErr := suite.links.ListAll(ctx)
 		require.NoError(t, linkErr)
 		require.Len(t, all, 2)
 
-		require.NoError(t, suite.links.Remove(chatOne, linkURL))
+		require.NoError(t, suite.links.Remove(ctx, chatOne, linkURL))
 
-		linksByURL, linkErr = suite.links.FindByURL(linkURL)
+		linksByURL, linkErr = suite.links.FindByURL(ctx, linkURL)
 		require.NoError(t, linkErr)
 		require.Len(t, linksByURL, 1)
 		assert.Equal(t, chatTwo, linksByURL[0].ChatID)
 
-		require.NoError(t, suite.links.Remove(chatTwo, linkURL))
+		require.NoError(t, suite.links.Remove(ctx, chatTwo, linkURL))
 
-		_, linkErr = suite.links.FindByURL(linkURL)
+		_, linkErr = suite.links.FindByURL(ctx, linkURL)
 		require.ErrorIs(t, linkErr, suite.linkNF)
 
-		linkErr = suite.links.Remove(chatTwo, linkURL)
+		linkErr = suite.links.Remove(ctx, chatTwo, linkURL)
 		require.ErrorIs(t, linkErr, suite.linkNF)
 	})
 
 	t.Run("tag crud", func(t *testing.T) {
+		ctx := context.Background()
 		const chatID = int64(501)
 		const linkURL = "https://github.com/test/tags"
 
 		require.NoError(t, suite.chat.Add(chatID))
-		require.NoError(t, suite.links.Add(domain.Link{URL: linkURL, ChatID: chatID}))
+		require.NoError(t, suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID}))
 
 		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"}))
 		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "backend"}))
@@ -245,13 +247,14 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 	})
 
 	t.Run("duplicate link", func(t *testing.T) {
+		ctx := context.Background()
 		const chatID = int64(401)
 		const linkURL = "https://github.com/test/duplicate"
 
 		require.NoError(t, suite.chat.Add(chatID))
-		require.NoError(t, suite.links.Add(domain.Link{URL: linkURL, ChatID: chatID}))
+		require.NoError(t, suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID}))
 
-		dupErr := suite.links.Add(domain.Link{URL: linkURL, ChatID: chatID})
+		dupErr := suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID})
 		require.ErrorIs(t, dupErr, suite.duplicate)
 	})
 }

@@ -19,8 +19,7 @@ func NewLinkRepo(db *sql.DB) *LinkRepo {
 	return &LinkRepo{db: db}
 }
 
-func (r *LinkRepo) Add(link domain.Link) error {
-	ctx := context.Background()
+func (r *LinkRepo) Add(ctx context.Context, link domain.Link) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
 		updatedAt := normalizeUpdatedAt(link.UpdatedAt)
 
@@ -40,8 +39,45 @@ func (r *LinkRepo) Add(link domain.Link) error {
 	})
 }
 
-func (r *LinkRepo) Remove(chatID int64, url string) error {
-	ctx := context.Background()
+func (r *LinkRepo) Update(ctx context.Context, link domain.Link) error {
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		updatedAt := normalizeUpdatedAt(link.UpdatedAt)
+		linkID, exists, err := findLinkID(ctx, tx, link.URL)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrLinkNotFound
+		}
+
+		linked, err := subscriptionExists(ctx, tx, link.ChatID, linkID)
+		if err != nil {
+			return err
+		}
+		if !linked {
+			return ErrLinkNotFound
+		}
+
+		query, args, buildErr := builder.Update("links").Set("updated_at", updatedAt).Where(sq.Eq{"id": linkID}).ToSql()
+		if buildErr != nil {
+			return fmt.Errorf("build link touch: %w", buildErr)
+		}
+		if _, execErr := tx.ExecContext(ctx, query, args...); execErr != nil {
+			return fmt.Errorf("touch link: %w", execErr)
+		}
+
+		subQuery, subArgs, subBuildErr := builder.Update("subscriptions").Set("updated_at", updatedAt).Where(sq.Eq{"chat_id": link.ChatID, "link_id": linkID}).ToSql()
+		if subBuildErr != nil {
+			return fmt.Errorf("build subscription touch: %w", subBuildErr)
+		}
+		if _, execErr := tx.ExecContext(ctx, subQuery, subArgs...); execErr != nil {
+			return fmt.Errorf("touch subscription: %w", execErr)
+		}
+		return nil
+	})
+}
+
+func (r *LinkRepo) Remove(ctx context.Context, chatID int64, url string) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
 		linkID, exists, err := findLinkID(ctx, tx, url)
 		if err != nil {
@@ -61,7 +97,7 @@ func (r *LinkRepo) Remove(chatID int64, url string) error {
 	})
 }
 
-func (r *LinkRepo) List(chatID int64, tag *string) ([]domain.Link, error) {
+func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
 	queryBuilder := baseLinkSelect().Where(sq.Eq{"s.chat_id": chatID})
 	if tag != nil {
 		queryBuilder = queryBuilder.Where(sq.Expr(`EXISTS (SELECT 1 FROM link_tags lt2 WHERE lt2.chat_id = s.chat_id AND lt2.link_id = s.link_id AND lt2.tag = ?)`, *tag))
@@ -70,19 +106,32 @@ func (r *LinkRepo) List(chatID int64, tag *string) ([]domain.Link, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build list query: %w", err)
 	}
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list links: %w", err)
 	}
 	return scanLinks(rows)
 }
 
-func (r *LinkRepo) FindByURL(url string) ([]domain.Link, error) {
+func (r *LinkRepo) ListPage(ctx context.Context, limit, offset int) ([]domain.Link, error) {
+	queryBuilder := baseLinkSelect().Limit(uint64(limit)).Offset(uint64(offset))
+	query, args, err := queryBuilder.ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build list page query: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list page links: %w", err)
+	}
+	return scanLinks(rows)
+}
+
+func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
 	query, args, err := baseLinkSelect().Where(sq.Eq{"l.url": url}).ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build url query: %w", err)
 	}
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("find links by url: %w", err)
 	}
@@ -96,12 +145,12 @@ func (r *LinkRepo) FindByURL(url string) ([]domain.Link, error) {
 	return links, nil
 }
 
-func (r *LinkRepo) ListAll() ([]domain.Link, error) {
+func (r *LinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
 	query, args, err := baseLinkSelect().ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build list all query: %w", err)
 	}
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list all links: %w", err)
 	}

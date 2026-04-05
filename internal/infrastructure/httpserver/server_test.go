@@ -26,7 +26,7 @@ func (m *mockSender) SendMessage(chatID int64, text string, _ int) error {
 func TestServer_HandleUpdates_ValidRequest(t *testing.T) {
 	t.Parallel()
 	sender := &mockSender{}
-	srv := httpserver.NewServer(sender)
+	srv := httpserver.NewServer(sender, ":0")
 
 	body := `{"url":"https://github.com/a/b","description":"test","tgChatIds":[123,456]}`
 	req := httptest.NewRequest(http.MethodPost, "/updates", bytes.NewReader([]byte(body)))
@@ -43,7 +43,7 @@ func TestServer_HandleUpdates_ValidRequest(t *testing.T) {
 func TestServer_HandleUpdates_InvalidJSON(t *testing.T) {
 	t.Parallel()
 	sender := &mockSender{}
-	srv := httpserver.NewServer(sender)
+	srv := httpserver.NewServer(sender, ":0")
 
 	req := httptest.NewRequest(http.MethodPost, "/updates", bytes.NewReader([]byte(`{invalid}`)))
 	w := httptest.NewRecorder()
@@ -57,7 +57,7 @@ func TestServer_HandleUpdates_InvalidJSON(t *testing.T) {
 func TestServer_HandleUpdates_InvalidSchema(t *testing.T) {
 	t.Parallel()
 	sender := &mockSender{}
-	srv := httpserver.NewServer(sender)
+	srv := httpserver.NewServer(sender, ":0")
 
 	body := `{"description":"missing required fields"}`
 	req := httptest.NewRequest(http.MethodPost, "/updates", bytes.NewReader([]byte(body)))
@@ -72,7 +72,7 @@ func TestServer_HandleUpdates_InvalidSchema(t *testing.T) {
 func TestServer_HandleUpdates_WrongMethod(t *testing.T) {
 	t.Parallel()
 	sender := &mockSender{}
-	srv := httpserver.NewServer(sender)
+	srv := httpserver.NewServer(sender, ":0")
 
 	req := httptest.NewRequest(http.MethodGet, "/updates", nil)
 	w := httptest.NewRecorder()

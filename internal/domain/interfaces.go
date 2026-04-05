@@ -7,10 +7,12 @@ import (
 
 type GitHubClient interface {
 	GetLastUpdated(ctx context.Context, owner, repo string) (time.Time, error)
+	GetSnapshot(ctx context.Context, owner, repo string) (LinkUpdate, error)
 }
 
 type StackOverflowClient interface {
 	GetLastUpdated(ctx context.Context, questionID string) (time.Time, error)
+	GetSnapshot(ctx context.Context, questionID string) (LinkUpdate, error)
 }
 
 type BotNotifier interface {

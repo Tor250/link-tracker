@@ -18,8 +18,7 @@ func NewLinkRepo(db *sql.DB) *LinkRepo {
 	return &LinkRepo{db: db}
 }
 
-func (r *LinkRepo) Add(link domain.Link) error {
-	ctx := context.Background()
+func (r *LinkRepo) Add(ctx context.Context, link domain.Link) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
 		updatedAt := normalizeUpdatedAt(link.UpdatedAt)
 
@@ -39,8 +38,36 @@ func (r *LinkRepo) Add(link domain.Link) error {
 	})
 }
 
-func (r *LinkRepo) Remove(chatID int64, url string) error {
-	ctx := context.Background()
+func (r *LinkRepo) Update(ctx context.Context, link domain.Link) error {
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		updatedAt := normalizeUpdatedAt(link.UpdatedAt)
+		linkID, exists, err := findLinkID(ctx, tx, link.URL)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrLinkNotFound
+		}
+
+		linked, err := subscriptionExists(ctx, tx, link.ChatID, linkID)
+		if err != nil {
+			return err
+		}
+		if !linked {
+			return ErrLinkNotFound
+		}
+
+		if _, execErr := tx.ExecContext(ctx, `UPDATE links SET updated_at = $2 WHERE id = $1`, linkID, updatedAt); execErr != nil {
+			return fmt.Errorf("touch link: %w", execErr)
+		}
+		if _, execErr := tx.ExecContext(ctx, `UPDATE subscriptions SET updated_at = $3 WHERE chat_id = $1 AND link_id = $2`, link.ChatID, linkID, updatedAt); execErr != nil {
+			return fmt.Errorf("touch subscription: %w", execErr)
+		}
+		return nil
+	})
+}
+
+func (r *LinkRepo) Remove(ctx context.Context, chatID int64, url string) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
 		linkID, exists, err := findLinkID(ctx, tx, url)
 		if err != nil {
@@ -60,22 +87,31 @@ func (r *LinkRepo) Remove(chatID int64, url string) error {
 	})
 }
 
-func (r *LinkRepo) List(chatID int64, tag *string) ([]domain.Link, error) {
+func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
 	query, args := linkQuery(`s.chat_id = $1`, chatID)
 	if tag != nil {
 		query = strings.Replace(query, `WHERE s.chat_id = $1`, `WHERE s.chat_id = $1 AND EXISTS (SELECT 1 FROM link_tags lt2 WHERE lt2.chat_id = s.chat_id AND lt2.link_id = s.link_id AND lt2.tag = $2)`, 1)
 		args = append(args, *tag)
 	}
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list links: %w", err)
 	}
 	return scanLinks(rows)
 }
 
-func (r *LinkRepo) FindByURL(url string) ([]domain.Link, error) {
+func (r *LinkRepo) ListPage(ctx context.Context, limit, offset int) ([]domain.Link, error) {
+	query, args := linkQueryPage("TRUE", limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list page links: %w", err)
+	}
+	return scanLinks(rows)
+}
+
+func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
 	query, args := linkQuery(`l.url = $1`, url)
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("find links by url: %w", err)
 	}
@@ -89,9 +125,9 @@ func (r *LinkRepo) FindByURL(url string) ([]domain.Link, error) {
 	return links, nil
 }
 
-func (r *LinkRepo) ListAll() ([]domain.Link, error) {
+func (r *LinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
 	query, args := linkQuery("TRUE")
-	rows, err := r.db.QueryContext(context.Background(), query, args...)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list all links: %w", err)
 	}
