@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	// Регистрируем драйвер pgx для database/sql в тестовых хелперах.
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
