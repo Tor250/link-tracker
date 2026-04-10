@@ -51,7 +51,7 @@ integration_test:
     - echo "$CI_JOB_TOKEN" | docker login gitlab.education.tbank.ru:443 -u gitlab-ci-token --password-stdin
   script:
     - apk add --no-cache go gcc musl-dev
-    - docker build -t link-tracker-scrapper:latest -f cmd/scrapper/Dockerfile .
+    - docker build -t link-tracker-scrapper:latest -f Dockerfile .
     - go test -tags=integration -v -count=1 ./integration/...
   only:
     - merge_requests
