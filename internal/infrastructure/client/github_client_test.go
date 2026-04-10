@@ -15,6 +15,7 @@ func TestGitHubClient_GetLastUpdated_Success(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/repos/testowner/testrepo", r.URL.Path)
 		assert.Equal(t, "application/vnd.github.v3+json", r.Header.Get("Accept"))
+		assert.Equal(t, "LinkTracker-Bot", r.Header.Get("User-Agent"))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"updated_at":"2024-01-15T10:30:00Z"}`))
 	}))

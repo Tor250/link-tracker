@@ -55,3 +55,17 @@ func TestLoadScrapper_WithoutToken(t *testing.T) {
 	assert.Empty(t, cfg.TelegramToken)
 	assert.Equal(t, "postgres://example:example@localhost:5432/test?sslmode=disable", cfg.DatabaseURL)
 }
+
+func TestLoadScrapper_DoesNotRequireTelegramToken(t *testing.T) {
+	originalToken := os.Getenv("APP_TELEGRAM_TOKEN")
+	os.Unsetenv("APP_TELEGRAM_TOKEN")
+	defer func() {
+		if originalToken != "" {
+			t.Setenv("APP_TELEGRAM_TOKEN", originalToken)
+		}
+	}()
+	cfg, err := config.LoadScrapper()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.TelegramToken)
+	assert.Equal(t, "info", cfg.LogLevel)
+}

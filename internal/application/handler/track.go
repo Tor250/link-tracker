@@ -18,8 +18,9 @@ func (h *Handler) HandleTrackStart(chatID int64) error {
 
 func (h *Handler) HandleUserInput(ctx context.Context, chatID int64, text string) error {
 	session := h.state.Get(chatID)
+	command := firstToken(text)
 
-	if text == "/cancel" {
+	if command == "/cancel" {
 		slog.Info("Dialog cancelled by user", slog.Int64("chat_id", chatID))
 		h.state.Delete(chatID)
 		return h.sendMessage(chatID, "Операция отменена")
@@ -34,7 +35,7 @@ func (h *Handler) HandleUserInput(ctx context.Context, chatID int64, text string
 		if text == "/skip" {
 			return h.handleWaitingTags(ctx, chatID, text)
 		}
-		if strings.HasPrefix(text, "/") {
+		if strings.HasPrefix(command, "/") {
 			slog.Info("Dialog interrupted by command",
 				slog.Int64("chat_id", chatID),
 				slog.String("command", text))
@@ -78,7 +79,7 @@ func (h *Handler) handleWaitingLink(chatID int64, linkText string) error {
 
 func (h *Handler) handleWaitingTags(ctx context.Context, chatID int64, input string) error {
 	var tags []string
-	if input != "/skip" && strings.TrimSpace(input) != "" {
+	if firstToken(input) != "/skip" && strings.TrimSpace(input) != "" {
 		tags = parseTags(input)
 	}
 
@@ -132,4 +133,12 @@ func parseTags(input string) []string {
 		}
 	}
 	return tags
+}
+
+func firstToken(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return ""
+	}
+	return normalizeCommand(fields[0])
 }

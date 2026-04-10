@@ -96,6 +96,37 @@ func TestScrapperGRPCClient_AddLink_InvalidURL(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestScrapperGRPCClient_AddLink_Duplicate(t *testing.T) {
+	t.Parallel()
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	grpcServer := grpc.NewServer()
+	pb.RegisterScrapperServiceServer(
+		grpcServer,
+		grpcinfra.NewScrapperService(repository.NewInMemoryLinkRepo(), repository.NewInMemoryChatRepo()),
+	)
+	go func() {
+		_ = grpcServer.Serve(lis)
+	}()
+	defer grpcServer.Stop()
+	defer lis.Close()
+
+	c, err := client.NewScrapperGRPCClient(lis.Addr().String())
+	require.NoError(t, err)
+	defer c.Close()
+
+	err = c.RegisterChat(context.Background(), 1)
+	require.NoError(t, err)
+
+	err = c.AddLink("https://github.com/owner/repo", nil, 1)
+	require.NoError(t, err)
+
+	err = c.AddLink("https://github.com/owner/repo", nil, 1)
+	require.ErrorIs(t, err, domain.ErrLinkAlreadyTracked)
+}
+
 func TestBotGRPCClient_Notify(t *testing.T) {
 	t.Parallel()
 

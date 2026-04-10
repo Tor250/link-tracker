@@ -209,3 +209,27 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 	require.GreaterOrEqual(t, len(mockTG.SentMessages), 3)
 	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "добавлена")
 }
+
+func TestStateMachine_DuplicateTrack(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	h := handler.NewHandler(mockTG, state, mockScrapper)
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	chatID := int64(456)
+	mockScrapper.On("RegisterChat", mock.Anything, chatID).Return(nil)
+	mockScrapper.On("AddLink", "https://github.com/a/b", []string{"go"}, chatID).Return(domain.ErrLinkAlreadyTracked)
+
+	ctx := context.Background()
+	dispatcher.Handle(ctx, mockTG, testMessage("/track"))
+	dispatcher.Handle(ctx, mockTG, testMessage("https://github.com/a/b"))
+	dispatcher.Handle(ctx, mockTG, testMessage("go"))
+
+	assert.Equal(t, handler.StateIdle, state.Get(chatID).State)
+	require.NotEmpty(t, mockTG.SentMessages)
+	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "уже отслеживается")
+	mockScrapper.AssertExpectations(t)
+}
