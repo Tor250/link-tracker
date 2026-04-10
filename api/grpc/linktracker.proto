@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package linktracker.v1;
+
+option go_package = "link-tracker/api/grpc;pb";
+
+message Empty {}
+
+message RegisterChatRequest {
+  int64 chat_id = 1;
+}
+
+message UnregisterChatRequest {
+  int64 chat_id = 1;
+}
+
+message AddLinkRequest {
+  string link = 1;
+  repeated string tags = 2;
+  int64 chat_id = 3;
+}
+
+message RemoveLinkRequest {
+  string link = 1;
+  int64 chat_id = 2;
+}
+
+message ListLinksRequest {
+  int64 chat_id = 1;
+  bool has_tag = 2;
+  string tag = 3;
+}
+
+message Link {
+  string url = 1;
+  repeated string tags = 2;
+  int64 chat_id = 3;
+  int64 updated_at_unix = 4;
+}
+
+message ListLinksResponse {
+  repeated Link links = 1;
+}
+
+message LinkUpdate {
+  int64 id = 1;
+  string url = 2;
+  string description = 3;
+  repeated int64 tg_chat_ids = 4;
+}
+
+service ScrapperService {
+  rpc RegisterChat(RegisterChatRequest) returns (Empty);
+  rpc UnregisterChat(UnregisterChatRequest) returns (Empty);
+  rpc AddLink(AddLinkRequest) returns (Empty);
+  rpc RemoveLink(RemoveLinkRequest) returns (Empty);
+  rpc ListLinks(ListLinksRequest) returns (ListLinksResponse);
+}
+
+service BotService {
+  rpc SendUpdate(LinkUpdate) returns (Empty);
+}
