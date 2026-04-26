@@ -140,19 +140,19 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 	})
 
 	t.Run("chat crud", func(t *testing.T) {
-		require.NoError(t, suite.chat.Add(201))
+		require.NoError(t, suite.chat.Add(ctx, 201))
 
-		chatExists, chatErr := suite.chat.Exists(201)
+		chatExists, chatErr := suite.chat.Exists(ctx, 201)
 		require.NoError(t, chatErr)
 		assert.True(t, chatExists)
 
-		require.NoError(t, suite.chat.Remove(201))
+		require.NoError(t, suite.chat.Remove(ctx, 201))
 
-		chatExists, chatErr = suite.chat.Exists(201)
+		chatExists, chatErr = suite.chat.Exists(ctx, 201)
 		require.NoError(t, chatErr)
 		assert.False(t, chatExists)
 
-		chatErr = suite.chat.Remove(201)
+		chatErr = suite.chat.Remove(ctx, 201)
 		require.ErrorIs(t, chatErr, suite.chatNF)
 	})
 
@@ -162,8 +162,8 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 		const chatTwo = int64(302)
 		const linkURL = "https://github.com/test/repo"
 
-		require.NoError(t, suite.chat.Add(chatOne))
-		require.NoError(t, suite.chat.Add(chatTwo))
+		require.NoError(t, suite.chat.Add(ctx, chatOne))
+		require.NoError(t, suite.chat.Add(ctx, chatTwo))
 
 		firstLink := domain.Link{URL: linkURL, ChatID: chatOne, Tags: []string{"go", "backend"}}
 		require.NoError(t, suite.links.Add(ctx, firstLink))
@@ -217,32 +217,32 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 		const chatID = int64(501)
 		const linkURL = "https://github.com/test/tags"
 
-		require.NoError(t, suite.chat.Add(chatID))
+		require.NoError(t, suite.chat.Add(ctx, chatID))
 		require.NoError(t, suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID}))
 
-		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"}))
-		require.NoError(t, suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "backend"}))
+		require.NoError(t, suite.tags.Add(ctx, domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"}))
+		require.NoError(t, suite.tags.Add(ctx, domain.Tag{ChatID: chatID, URL: linkURL, Name: "backend"}))
 
-		tags, tagErr := suite.tags.List(chatID, linkURL)
+		tags, tagErr := suite.tags.List(ctx, chatID, linkURL)
 		require.NoError(t, tagErr)
 		assert.Equal(t, []string{"backend", "go"}, tags)
 
-		dupErr := suite.tags.Add(domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"})
+		dupErr := suite.tags.Add(ctx, domain.Tag{ChatID: chatID, URL: linkURL, Name: "go"})
 		require.ErrorIs(t, dupErr, suite.tagDup)
 
-		require.NoError(t, suite.tags.Update(chatID, linkURL, "backend", "platform"))
+		require.NoError(t, suite.tags.Update(ctx, chatID, linkURL, "backend", "platform"))
 
-		tags, tagErr = suite.tags.List(chatID, linkURL)
+		tags, tagErr = suite.tags.List(ctx, chatID, linkURL)
 		require.NoError(t, tagErr)
 		assert.Equal(t, []string{"go", "platform"}, tags)
 
-		require.NoError(t, suite.tags.Remove(chatID, linkURL, "go"))
+		require.NoError(t, suite.tags.Remove(ctx, chatID, linkURL, "go"))
 
-		tags, tagErr = suite.tags.List(chatID, linkURL)
+		tags, tagErr = suite.tags.List(ctx, chatID, linkURL)
 		require.NoError(t, tagErr)
 		assert.Equal(t, []string{"platform"}, tags)
 
-		tagErr = suite.tags.Remove(chatID, linkURL, "missing")
+		tagErr = suite.tags.Remove(ctx, chatID, linkURL, "missing")
 		require.ErrorIs(t, tagErr, suite.tagNF)
 	})
 
@@ -251,7 +251,7 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 		const chatID = int64(401)
 		const linkURL = "https://github.com/test/duplicate"
 
-		require.NoError(t, suite.chat.Add(chatID))
+		require.NoError(t, suite.chat.Add(ctx, chatID))
 		require.NoError(t, suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID}))
 
 		dupErr := suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID})

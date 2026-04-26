@@ -3,6 +3,7 @@ package qbrepo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,7 +41,7 @@ func (r *UserRepo) Get(ctx context.Context, id int64) (*domain.User, error) {
 
 	var user domain.User
 	if scanErr := row.Scan(&user.ID, &user.Username); scanErr != nil {
-		if scanErr == sql.ErrNoRows {
+		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
 		return nil, fmt.Errorf("get user: %w", scanErr)

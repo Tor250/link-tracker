@@ -1,16 +1,12 @@
 package sqlrepo
 
-import (
-	"errors"
-
-	"link-tracker/internal/domain"
-)
+import "link-tracker/internal/infrastructure/repository/postgres/shared"
 
 var (
-	ErrUserNotFound      = errors.New("user not found")
-	ErrChatNotFound      = domain.ErrChatNotFound
-	ErrLinkNotFound      = errors.New("link not found")
-	ErrLinkAlreadyExists = domain.ErrLinkAlreadyTracked
-	ErrTagNotFound       = errors.New("tag not found")
-	ErrTagAlreadyExists  = errors.New("tag already exists")
+	ErrUserNotFound      = shared.ErrUserNotFound
+	ErrChatNotFound      = shared.ErrChatNotFound
+	ErrLinkNotFound      = shared.ErrLinkNotFound
+	ErrLinkAlreadyExists = shared.ErrLinkAlreadyExists
+	ErrTagNotFound       = shared.ErrTagNotFound
+	ErrTagAlreadyExists  = shared.ErrTagAlreadyExists
 )

@@ -3,6 +3,7 @@ package qbrepo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	sq "github.com/Masterminds/squirrel"
@@ -18,14 +19,14 @@ func NewTagRepo(db *sql.DB) *TagRepo {
 	return &TagRepo{db: db}
 }
 
-func (r *TagRepo) Add(tag domain.Tag) error {
+func (r *TagRepo) Add(ctx context.Context, tag domain.Tag) error {
 	normalizedTag, err := normalizeTag(tag.Name)
 	if err != nil {
 		return err
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, tag.URL)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, tag.URL)
 		if findErr != nil {
 			return findErr
 		}
@@ -33,7 +34,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 			return ErrLinkNotFound
 		}
 
-		linked, existsErr := subscriptionExists(context.Background(), tx, tag.ChatID, linkID)
+		linked, existsErr := subscriptionExists(ctx, tx, tag.ChatID, linkID)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -45,7 +46,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 		if buildErr != nil {
 			return fmt.Errorf("build add tag: %w", buildErr)
 		}
-		res, execErr := tx.ExecContext(context.Background(), query, args...)
+		res, execErr := tx.ExecContext(ctx, query, args...)
 		if execErr != nil {
 			return fmt.Errorf("add tag: %w", execErr)
 		}
@@ -60,7 +61,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 	})
 }
 
-func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
+func (r *TagRepo) Update(ctx context.Context, chatID int64, url, oldTag, newTag string) error {
 	oldName, err := normalizeTag(oldTag)
 	if err != nil {
 		return err
@@ -73,8 +74,8 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 		return nil
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, url)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, url)
 		if findErr != nil {
 			return findErr
 		}
@@ -82,7 +83,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 			return ErrLinkNotFound
 		}
 
-		linked, existsErr := subscriptionExists(context.Background(), tx, chatID, linkID)
+		linked, existsErr := subscriptionExists(ctx, tx, chatID, linkID)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -90,7 +91,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 			return ErrLinkNotFound
 		}
 
-		exists, existsErr = tagExists(context.Background(), tx, chatID, linkID, newName)
+		exists, existsErr = tagExists(ctx, tx, chatID, linkID, newName)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -102,7 +103,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 		if buildErr != nil {
 			return fmt.Errorf("build update tag: %w", buildErr)
 		}
-		res, execErr := tx.ExecContext(context.Background(), query, args...)
+		res, execErr := tx.ExecContext(ctx, query, args...)
 		if execErr != nil {
 			return fmt.Errorf("update tag: %w", execErr)
 		}
@@ -117,14 +118,14 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 	})
 }
 
-func (r *TagRepo) Remove(chatID int64, url, name string) error {
+func (r *TagRepo) Remove(ctx context.Context, chatID int64, url, name string) error {
 	normalizedTag, err := normalizeTag(name)
 	if err != nil {
 		return err
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, url)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, url)
 		if findErr != nil {
 			return findErr
 		}
@@ -136,7 +137,7 @@ func (r *TagRepo) Remove(chatID int64, url, name string) error {
 		if buildErr != nil {
 			return fmt.Errorf("build delete tag: %w", buildErr)
 		}
-		res, execErr := tx.ExecContext(context.Background(), query, args...)
+		res, execErr := tx.ExecContext(ctx, query, args...)
 		if execErr != nil {
 			return fmt.Errorf("remove tag: %w", execErr)
 		}
@@ -151,8 +152,8 @@ func (r *TagRepo) Remove(chatID int64, url, name string) error {
 	})
 }
 
-func (r *TagRepo) List(chatID int64, url string) ([]string, error) {
-	linkID, exists, err := lookupLinkID(context.Background(), r.db, url)
+func (r *TagRepo) List(ctx context.Context, chatID int64, url string) ([]string, error) {
+	linkID, exists, err := lookupLinkID(ctx, r.db, url)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +165,7 @@ func (r *TagRepo) List(chatID int64, url string) ([]string, error) {
 	if buildErr != nil {
 		return nil, fmt.Errorf("build list tags: %w", buildErr)
 	}
-	rows, queryErr := r.db.QueryContext(context.Background(), query, args...)
+	rows, queryErr := r.db.QueryContext(ctx, query, args...)
 	if queryErr != nil {
 		return nil, fmt.Errorf("list tags: %w", queryErr)
 	}
@@ -195,7 +196,7 @@ func tagExists(ctx context.Context, tx *sql.Tx, chatID, linkID int64, name strin
 	var dummy int
 	scanErr := tx.QueryRowContext(ctx, query, args...).Scan(&dummy)
 	if scanErr != nil {
-		if scanErr == sql.ErrNoRows {
+		if errors.Is(scanErr, sql.ErrNoRows) {
 			return false, nil
 		}
 		return false, fmt.Errorf("check tag exists: %w", scanErr)
@@ -207,7 +208,7 @@ func lookupLinkID(ctx context.Context, db *sql.DB, url string) (int64, bool, err
 	var id int64
 	scanErr := db.QueryRowContext(ctx, `SELECT id FROM links WHERE url = $1`, url).Scan(&id)
 	if scanErr != nil {
-		if scanErr == sql.ErrNoRows {
+		if errors.Is(scanErr, sql.ErrNoRows) {
 			return 0, false, nil
 		}
 		return 0, false, fmt.Errorf("lookup link id: %w", scanErr)

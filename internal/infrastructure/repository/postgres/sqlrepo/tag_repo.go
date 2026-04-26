@@ -3,6 +3,7 @@ package sqlrepo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"link-tracker/internal/domain"
@@ -16,14 +17,14 @@ func NewTagRepo(db *sql.DB) *TagRepo {
 	return &TagRepo{db: db}
 }
 
-func (r *TagRepo) Add(tag domain.Tag) error {
+func (r *TagRepo) Add(ctx context.Context, tag domain.Tag) error {
 	normalizedTag, err := normalizeTag(tag.Name)
 	if err != nil {
 		return err
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, tag.URL)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, tag.URL)
 		if findErr != nil {
 			return findErr
 		}
@@ -31,7 +32,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 			return ErrLinkNotFound
 		}
 
-		linked, existsErr := subscriptionExists(context.Background(), tx, tag.ChatID, linkID)
+		linked, existsErr := subscriptionExists(ctx, tx, tag.ChatID, linkID)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -39,7 +40,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 			return ErrLinkNotFound
 		}
 
-		res, execErr := tx.ExecContext(context.Background(), `
+		res, execErr := tx.ExecContext(ctx, `
 			INSERT INTO link_tags (chat_id, link_id, tag)
 			VALUES ($1, $2, $3)
 			ON CONFLICT DO NOTHING
@@ -58,7 +59,7 @@ func (r *TagRepo) Add(tag domain.Tag) error {
 	})
 }
 
-func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
+func (r *TagRepo) Update(ctx context.Context, chatID int64, url, oldTag, newTag string) error {
 	oldName, err := normalizeTag(oldTag)
 	if err != nil {
 		return err
@@ -71,8 +72,8 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 		return nil
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, url)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, url)
 		if findErr != nil {
 			return findErr
 		}
@@ -80,7 +81,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 			return ErrLinkNotFound
 		}
 
-		linked, existsErr := subscriptionExists(context.Background(), tx, chatID, linkID)
+		linked, existsErr := subscriptionExists(ctx, tx, chatID, linkID)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -88,7 +89,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 			return ErrLinkNotFound
 		}
 
-		exists, existsErr = tagExists(context.Background(), tx, chatID, linkID, newName)
+		exists, existsErr = tagExists(ctx, tx, chatID, linkID, newName)
 		if existsErr != nil {
 			return existsErr
 		}
@@ -96,7 +97,7 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 			return ErrTagAlreadyExists
 		}
 
-		res, execErr := tx.ExecContext(context.Background(), `
+		res, execErr := tx.ExecContext(ctx, `
 			UPDATE link_tags
 			SET tag = $4
 			WHERE chat_id = $1 AND link_id = $2 AND tag = $3
@@ -115,14 +116,14 @@ func (r *TagRepo) Update(chatID int64, url, oldTag, newTag string) error {
 	})
 }
 
-func (r *TagRepo) Remove(chatID int64, url, name string) error {
+func (r *TagRepo) Remove(ctx context.Context, chatID int64, url, name string) error {
 	normalizedTag, err := normalizeTag(name)
 	if err != nil {
 		return err
 	}
 
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		linkID, exists, findErr := findLinkID(context.Background(), tx, url)
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		linkID, exists, findErr := findLinkID(ctx, tx, url)
 		if findErr != nil {
 			return findErr
 		}
@@ -130,7 +131,7 @@ func (r *TagRepo) Remove(chatID int64, url, name string) error {
 			return ErrLinkNotFound
 		}
 
-		res, execErr := tx.ExecContext(context.Background(), `
+		res, execErr := tx.ExecContext(ctx, `
 			DELETE FROM link_tags
 			WHERE chat_id = $1 AND link_id = $2 AND tag = $3
 		`, chatID, linkID, normalizedTag)
@@ -148,8 +149,8 @@ func (r *TagRepo) Remove(chatID int64, url, name string) error {
 	})
 }
 
-func (r *TagRepo) List(chatID int64, url string) ([]string, error) {
-	return listTags(context.Background(), r.db, chatID, url)
+func (r *TagRepo) List(ctx context.Context, chatID int64, url string) ([]string, error) {
+	return listTags(ctx, r.db, chatID, url)
 }
 
 func tagExists(ctx context.Context, tx *sql.Tx, chatID, linkID int64, name string) (bool, error) {
@@ -207,7 +208,7 @@ func lookupLinkID(ctx context.Context, db *sql.DB, url string) (int64, bool, err
 	var id int64
 	scanErr := db.QueryRowContext(ctx, `SELECT id FROM links WHERE url = $1`, url).Scan(&id)
 	if scanErr != nil {
-		if scanErr == sql.ErrNoRows {
+		if errors.Is(scanErr, sql.ErrNoRows) {
 			return 0, false, nil
 		}
 		return 0, false, fmt.Errorf("lookup link id: %w", scanErr)

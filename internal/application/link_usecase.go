@@ -68,16 +68,14 @@ func NewLinkUseCase(
 }
 
 func (uc *LinkUseCase) RegisterChat(ctx context.Context, chatID int64) error {
-	_ = ctx
-	if err := uc.chats.Add(chatID); err != nil {
+	if err := uc.chats.Add(ctx, chatID); err != nil {
 		return fmt.Errorf("add chat: %w", err)
 	}
 	return nil
 }
 
 func (uc *LinkUseCase) UnregisterChat(ctx context.Context, chatID int64) error {
-	_ = ctx
-	if err := uc.chats.Remove(chatID); err != nil {
+	if err := uc.chats.Remove(ctx, chatID); err != nil {
 		return fmt.Errorf("remove chat: %w", err)
 	}
 	return nil
@@ -92,7 +90,7 @@ func (uc *LinkUseCase) AddLink(ctx context.Context, chatID int64, linkURL string
 		return domain.Link{}, domain.ErrInvalidLink
 	}
 
-	exists, existsErr := uc.chats.Exists(chatID)
+	exists, existsErr := uc.chats.Exists(ctx, chatID)
 	if existsErr != nil {
 		return domain.Link{}, fmt.Errorf("check chat exists: %w", existsErr)
 	}
@@ -124,7 +122,7 @@ func (uc *LinkUseCase) RemoveLink(ctx context.Context, chatID int64, linkURL str
 		return domain.ErrInvalidLink
 	}
 
-	exists, existsErr := uc.chats.Exists(chatID)
+	exists, existsErr := uc.chats.Exists(ctx, chatID)
 	if existsErr != nil {
 		return fmt.Errorf("check chat exists: %w", existsErr)
 	}

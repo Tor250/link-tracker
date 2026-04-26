@@ -13,14 +13,14 @@ type LinkRepository interface {
 }
 
 type TagRepository interface {
-	Add(tag Tag) error
-	Update(chatID int64, url, oldTag, newTag string) error
-	Remove(chatID int64, url, tag string) error
-	List(chatID int64, url string) ([]string, error)
+	Add(ctx context.Context, tag Tag) error
+	Update(ctx context.Context, chatID int64, url, oldTag, newTag string) error
+	Remove(ctx context.Context, chatID int64, url, tag string) error
+	List(ctx context.Context, chatID int64, url string) ([]string, error)
 }
 
 type ChatRepository interface {
-	Add(chatID int64) error
-	Remove(chatID int64) error
-	Exists(chatID int64) (bool, error)
+	Add(ctx context.Context, chatID int64) error
+	Remove(ctx context.Context, chatID int64) error
+	Exists(ctx context.Context, chatID int64) (bool, error)
 }

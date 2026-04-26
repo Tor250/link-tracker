@@ -84,7 +84,7 @@ func load(requireToken bool) (*Config, error) {
 		databaseURL = defaultDatabaseURL
 	}
 
-	accessType := normalizeAccessType(os.Getenv("ACCESS_TYPE"))
+	accessType := NormalizeAccessType(os.Getenv("ACCESS_TYPE"))
 	checkBatchSize := normalizeBatchSize(os.Getenv("SCRAPPER_BATCH_SIZE"), defaultCheckBatchSize)
 	checkWorkers := normalizePositiveInt(os.Getenv("SCRAPPER_WORKERS"), defaultCheckWorkers)
 	checkInterval := normalizeDurationSeconds(os.Getenv("SCRAPPER_INTERVAL_SECONDS"), defaultCheckInterval)
@@ -119,7 +119,7 @@ func envOrDefault(key, fallback string) string {
 	return value
 }
 
-func normalizeAccessType(raw string) string {
+func NormalizeAccessType(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "orm":
 		return "orm"
