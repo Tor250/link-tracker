@@ -36,8 +36,8 @@ const (
 type App struct {
 	db                  *sql.DB
 	closeScrapperClient func() error
-	tgBot               *tgbotapi.BotAPI
-	bot                 telegram.BotAPI
+	rawBot              *tgbotapi.BotAPI
+	messageSender       telegram.BotAPI
 	dispatcher          *handler.Dispatcher
 	httpSrv             *httpserver.Server
 	httpAddr            string
@@ -47,26 +47,28 @@ type App struct {
 	updates             <-chan tgbotapi.Update
 }
 
-func New(cfg *config.Config) (*App, error) {
+func New(cfg *config.Config) (_ *App, err error) {
 	db, dbErr := pginfra.Open(cfg.DatabaseURL)
 	if dbErr != nil {
 		return nil, fmt.Errorf("open postgres: %w", dbErr)
 	}
+	defer func() {
+		if err != nil {
+			_ = db.Close()
+		}
+	}()
 
 	if migrateErr := pginfra.Migrate(cfg.DatabaseURL); migrateErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", migrateErr)
 	}
 
 	userRepo, repoErr := repository.NewPostgresUserRepo(db, cfg.AccessType)
 	if repoErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("create user repository: %w", repoErr)
 	}
 
 	tgBot, botErr := tgbotapi.NewBotAPI(cfg.TelegramToken)
 	if botErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("initialize bot: %w", botErr)
 	}
 	tgBot.Debug = cfg.LogLevel == "debug"
@@ -79,7 +81,6 @@ func New(cfg *config.Config) (*App, error) {
 
 	scrapperClient, closeScrapperClient, clientErr := client.NewScrapperClient(cfg)
 	if clientErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("initialize scrapper client: %w", clientErr)
 	}
 
@@ -89,15 +90,14 @@ func New(cfg *config.Config) (*App, error) {
 	grpcServer, grpcListener, grpcErr := startBotGRPCServer(cfg.BotGRPCAddr, bot)
 	if grpcErr != nil {
 		_ = closeScrapperClient()
-		_ = db.Close()
 		return nil, fmt.Errorf("start bot grpc server: %w", grpcErr)
 	}
 
 	return &App{
 		db:                  db,
 		closeScrapperClient: closeScrapperClient,
-		tgBot:               tgBot,
-		bot:                 bot,
+		rawBot:              tgBot,
+		messageSender:       bot,
 		dispatcher:          dispatcher,
 		httpSrv:             httpSrv,
 		httpAddr:            cfg.BotHTTPAddr,
@@ -121,7 +121,7 @@ func (a *App) Run() error {
 		select {
 		case <-ctx.Done():
 			slog.Info("Shutdown signal received, stopping bot")
-			a.tgBot.StopReceivingUpdates()
+			a.rawBot.StopReceivingUpdates()
 			a.shutdown()
 			return nil
 		case update, ok := <-a.updates:
@@ -133,7 +133,7 @@ func (a *App) Run() error {
 			if update.Message == nil {
 				continue
 			}
-			a.dispatcher.Handle(ctx, a.bot, toHandlerMessage(update.Message))
+			a.dispatcher.Handle(ctx, a.messageSender, toHandlerMessage(update.Message))
 		}
 	}
 }

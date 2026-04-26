@@ -31,6 +31,8 @@ func run() error {
 	}
 	defer app.Close()
 
-	app.Run()
+	if runErr := app.Run(); runErr != nil {
+		return fmt.Errorf("run scrapper app: %w", runErr)
+	}
 	return nil
 }

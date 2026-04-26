@@ -15,6 +15,8 @@ type LinkRepo struct {
 	db *sql.DB
 }
 
+const linkPageSize uint64 = 200
+
 func NewLinkRepo(db *sql.DB) *LinkRepo {
 	return &LinkRepo{db: db}
 }
@@ -102,29 +104,13 @@ func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domai
 	if tag != nil {
 		queryBuilder = queryBuilder.Where(sq.Expr(`EXISTS (SELECT 1 FROM link_tags lt2 WHERE lt2.chat_id = s.chat_id AND lt2.link_id = s.link_id AND lt2.tag = ?)`, *tag))
 	}
-	query, args, err := queryBuilder.ToSql()
-	if err != nil {
-		return nil, fmt.Errorf("build list query: %w", err)
-	}
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list links: %w", err)
-	}
-	return scanLinks(rows)
+	return r.fetchLinksPaged(ctx, queryBuilder, "list links")
 }
 
 func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
-	query, args, err := baseLinkSelect().Where(sq.Eq{"l.url": url}).ToSql()
+	links, err := r.fetchLinksPaged(ctx, baseLinkSelect().Where(sq.Eq{"l.url": url}), "find links by url")
 	if err != nil {
-		return nil, fmt.Errorf("build url query: %w", err)
-	}
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("find links by url: %w", err)
-	}
-	links, scanErr := scanLinks(rows)
-	if scanErr != nil {
-		return nil, scanErr
+		return nil, err
 	}
 	if len(links) == 0 {
 		return nil, ErrLinkNotFound
@@ -133,15 +119,29 @@ func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, er
 }
 
 func (r *LinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
-	query, args, err := baseLinkSelect().ToSql()
-	if err != nil {
-		return nil, fmt.Errorf("build list all query: %w", err)
+	return r.fetchLinksPaged(ctx, baseLinkSelect(), "list all links")
+}
+
+func (r *LinkRepo) fetchLinksPaged(ctx context.Context, queryBuilder sq.SelectBuilder, op string) ([]domain.Link, error) {
+	links := make([]domain.Link, 0)
+	for offset := uint64(0); ; offset += linkPageSize {
+		query, args, err := queryBuilder.Limit(linkPageSize).Offset(offset).ToSql()
+		if err != nil {
+			return nil, fmt.Errorf("build %s query: %w", op, err)
+		}
+		rows, queryErr := r.db.QueryContext(ctx, query, args...)
+		if queryErr != nil {
+			return nil, fmt.Errorf("%s: %w", op, queryErr)
+		}
+		batch, scanErr := scanLinks(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		links = append(links, batch...)
+		if len(batch) < int(linkPageSize) {
+			return links, nil
+		}
 	}
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list all links: %w", err)
-	}
-	return scanLinks(rows)
 }
 
 func (r *LinkRepo) ensureLink(ctx context.Context, tx *sql.Tx, url string, chatID int64, updatedAt time.Time) (int64, error) {

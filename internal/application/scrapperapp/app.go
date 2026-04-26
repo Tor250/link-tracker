@@ -47,33 +47,34 @@ type App struct {
 	scheduler        gocron.Scheduler
 }
 
-func New(cfg *config.Config) (*App, error) {
+func New(cfg *config.Config) (_ *App, err error) {
 	db, dbErr := postgres.Open(cfg.DatabaseURL)
 	if dbErr != nil {
 		return nil, fmt.Errorf("open postgres: %w", dbErr)
 	}
+	defer func() {
+		if err != nil {
+			_ = db.Close()
+		}
+	}()
 
 	if migrateErr := postgres.Migrate(cfg.DatabaseURL); migrateErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", migrateErr)
 	}
 
 	linkRepo, linkErr := repository.NewPostgresLinkRepo(db, cfg.AccessType)
 	if linkErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("create link repository: %w", linkErr)
 	}
 
 	chatRepo, chatErr := repository.NewPostgresChatRepo(db, cfg.AccessType)
 	if chatErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("create chat repository: %w", chatErr)
 	}
 
 	ghClient, soClient := client.NewScrapperDataClients(cfg)
 	botNotifier, closeBotNotifier, notifierErr := client.NewBotNotifier(cfg)
 	if notifierErr != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("initialize bot notifier: %w", notifierErr)
 	}
 
@@ -83,14 +84,12 @@ func New(cfg *config.Config) (*App, error) {
 	grpcServer, grpcListener, grpcErr := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)
 	if grpcErr != nil {
 		_ = closeBotNotifier()
-		_ = db.Close()
 		return nil, fmt.Errorf("start scrapper grpc server: %w", grpcErr)
 	}
 
 	scheduler, schedulerErr := startScrapperScheduler(uc, cfg.CheckInterval)
 	if schedulerErr != nil {
 		_ = closeBotNotifier()
-		_ = db.Close()
 		return nil, schedulerErr
 	}
 
@@ -109,16 +108,32 @@ func New(cfg *config.Config) (*App, error) {
 	}, nil
 }
 
-func (a *App) Run() {
-	go serveScrapperHTTP(a.httpSrv, a.httpAddr)
-	go serveScrapperGRPC(a.grpcServer, a.grpcListener, a.grpcListener.Addr().String())
+func (a *App) Run() error {
+	errCh := make(chan error, 2)
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	go func() {
+		if serveErr := serveScrapperHTTP(a.httpSrv, a.httpAddr); serveErr != nil {
+			errCh <- serveErr
+		}
+	}()
+	go func() {
+		if serveErr := serveScrapperGRPC(a.grpcServer, a.grpcListener, a.grpcListener.Addr().String()); serveErr != nil {
+			errCh <- serveErr
+		}
+	}()
 
-	slog.Info("Shutdown signal received, stopping scrapper")
-	a.shutdown()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case <-ctx.Done():
+		slog.Info("Shutdown signal received, stopping scrapper")
+		a.shutdown()
+		return nil
+	case runErr := <-errCh:
+		a.shutdown()
+		return runErr
+	}
 }
 
 func (a *App) Close() {
@@ -151,18 +166,23 @@ func (a *App) shutdown() {
 	stopGRPCServer(a.grpcServer)
 }
 
-func serveScrapperHTTP(httpSrv *httpserver.ScrapperServer, addr string) {
+func serveScrapperHTTP(httpSrv *httpserver.ScrapperServer, addr string) error {
 	slog.Info("Scrapper HTTP server starting", slog.String("addr", addr))
 	if listenErr := httpSrv.Start(addr); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
-		slog.Error("Scrapper HTTP server failed", slog.Any("error", listenErr))
+		return fmt.Errorf("scrapper http server failed: %w", listenErr)
 	}
+	return nil
 }
 
-func serveScrapperGRPC(scrapperGRPCServer *grpc.Server, scrapperGRPCListener net.Listener, addr string) {
+func serveScrapperGRPC(scrapperGRPCServer *grpc.Server, scrapperGRPCListener net.Listener, addr string) error {
 	slog.Info("Scrapper gRPC server starting", slog.String("addr", addr))
 	if serveErr := scrapperGRPCServer.Serve(scrapperGRPCListener); serveErr != nil {
-		slog.Error("Scrapper gRPC server failed", slog.Any("error", serveErr))
+		if errors.Is(serveErr, net.ErrClosed) {
+			return nil
+		}
+		return fmt.Errorf("scrapper grpc server failed: %w", serveErr)
 	}
+	return nil
 }
 
 func startScrapperGRPCServer(

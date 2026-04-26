@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 
 	"link-tracker/internal/domain"
@@ -13,6 +12,8 @@ import (
 type LinkRepo struct {
 	db *sql.DB
 }
+
+const linkPageSize = 200
 
 func NewLinkRepo(db *sql.DB) *LinkRepo {
 	return &LinkRepo{db: db}
@@ -88,27 +89,19 @@ func (r *LinkRepo) Remove(ctx context.Context, chatID int64, url string) error {
 }
 
 func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
-	query, args := linkQuery(`s.chat_id = $1`, chatID)
+	baseCondition := `s.chat_id = $1`
+	args := []interface{}{chatID}
 	if tag != nil {
-		query = strings.Replace(query, `WHERE s.chat_id = $1`, `WHERE s.chat_id = $1 AND EXISTS (SELECT 1 FROM link_tags lt2 WHERE lt2.chat_id = s.chat_id AND lt2.link_id = s.link_id AND lt2.tag = $2)`, 1)
+		baseCondition += ` AND EXISTS (SELECT 1 FROM link_tags lt2 WHERE lt2.chat_id = s.chat_id AND lt2.link_id = s.link_id AND lt2.tag = $2)`
 		args = append(args, *tag)
 	}
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list links: %w", err)
-	}
-	return scanLinks(rows)
+	return r.listWithCondition(ctx, "list links", baseCondition, args...)
 }
 
 func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
-	query, args := linkQuery(`l.url = $1`, url)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	links, err := r.listWithCondition(ctx, "find links by url", `l.url = $1`, url)
 	if err != nil {
-		return nil, fmt.Errorf("find links by url: %w", err)
-	}
-	links, scanErr := scanLinks(rows)
-	if scanErr != nil {
-		return nil, scanErr
+		return nil, err
 	}
 	if len(links) == 0 {
 		return nil, ErrLinkNotFound
@@ -117,12 +110,26 @@ func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, er
 }
 
 func (r *LinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
-	query, args := linkQuery("TRUE")
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list all links: %w", err)
+	return r.listWithCondition(ctx, "list all links", "TRUE")
+}
+
+func (r *LinkRepo) listWithCondition(ctx context.Context, op, baseCondition string, args ...interface{}) ([]domain.Link, error) {
+	links := make([]domain.Link, 0)
+	for offset := 0; ; offset += linkPageSize {
+		query, queryArgs := linkPagedQuery(baseCondition, linkPageSize, offset, args...)
+		rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", op, err)
+		}
+		batch, scanErr := scanLinks(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		links = append(links, batch...)
+		if len(batch) < linkPageSize {
+			return links, nil
+		}
 	}
-	return scanLinks(rows)
 }
 
 func (r *LinkRepo) ensureLink(ctx context.Context, tx *sql.Tx, url string, chatID int64, updatedAt time.Time) (int64, error) {

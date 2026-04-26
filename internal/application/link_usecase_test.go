@@ -43,10 +43,14 @@ func (m *mockLinkRepo) ListAll(ctx context.Context) ([]domain.Link, error) {
 
 type mockChatRepo struct{ mock.Mock }
 
-func (m *mockChatRepo) Add(id int64) error    { return m.Called(id).Error(0) }
-func (m *mockChatRepo) Remove(id int64) error { return m.Called(id).Error(0) }
-func (m *mockChatRepo) Exists(id int64) (bool, error) {
-	args := m.Called(id)
+func (m *mockChatRepo) Add(ctx context.Context, id int64) error {
+	return m.Called(ctx, id).Error(0)
+}
+func (m *mockChatRepo) Remove(ctx context.Context, id int64) error {
+	return m.Called(ctx, id).Error(0)
+}
+func (m *mockChatRepo) Exists(ctx context.Context, id int64) (bool, error) {
+	args := m.Called(ctx, id)
 	return args.Bool(0), args.Error(1)
 }
 
@@ -69,7 +73,7 @@ func TestLinkUseCase_AddLink_Success(t *testing.T) {
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
-	chatRepo.On("Exists", int64(1)).Return(true, nil)
+	chatRepo.On("Exists", ctx, int64(1)).Return(true, nil)
 	linkRepo.On("Add", ctx, mock.MatchedBy(func(l domain.Link) bool {
 		return l.URL == "https://github.com/a/b" && l.ChatID == 1 && !l.UpdatedAt.IsZero()
 	})).Return(nil)
@@ -87,7 +91,7 @@ func TestLinkUseCase_AddLink_InvalidChat(t *testing.T) {
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(nil, chatRepo, nil, nil, nil)
 
-	chatRepo.On("Exists", int64(999)).Return(false, nil)
+	chatRepo.On("Exists", ctx, int64(999)).Return(false, nil)
 
 	_, err := uc.AddLink(ctx, 999, "https://github.com/a/b", nil)
 	require.Error(t, err)
@@ -100,7 +104,7 @@ func TestLinkUseCase_RemoveLink_Success(t *testing.T) {
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
-	chatRepo.On("Exists", int64(1)).Return(true, nil)
+	chatRepo.On("Exists", ctx, int64(1)).Return(true, nil)
 	linkRepo.On("Remove", ctx, int64(1), "https://github.com/a/b").Return(nil)
 
 	err := uc.RemoveLink(ctx, 1, "https://github.com/a/b")
@@ -114,7 +118,7 @@ func TestLinkUseCase_RemoveLink_ChatNotFound(t *testing.T) {
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(nil, chatRepo, nil, nil, nil)
 
-	chatRepo.On("Exists", int64(2)).Return(false, nil)
+	chatRepo.On("Exists", ctx, int64(2)).Return(false, nil)
 
 	err := uc.RemoveLink(ctx, 2, "https://github.com/a/b")
 	require.Error(t, err)
@@ -127,7 +131,7 @@ func TestLinkUseCase_RemoveLink_NotFound(t *testing.T) {
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil)
 
-	chatRepo.On("Exists", int64(1)).Return(true, nil)
+	chatRepo.On("Exists", ctx, int64(1)).Return(true, nil)
 	linkRepo.On("Remove", ctx, int64(1), "https://missing").Return(errors.New("not found"))
 
 	err := uc.RemoveLink(ctx, 1, "https://missing")
@@ -205,7 +209,7 @@ func TestLinkUseCase_RegisterChat_Success(t *testing.T) {
 	ctx := context.Background()
 	chatRepo := new(mockChatRepo)
 	uc := NewLinkUseCase(nil, chatRepo, nil, nil, nil)
-	chatRepo.On("Add", int64(1)).Return(nil)
+	chatRepo.On("Add", ctx, int64(1)).Return(nil)
 
 	err := uc.RegisterChat(ctx, 1)
 	require.NoError(t, err)

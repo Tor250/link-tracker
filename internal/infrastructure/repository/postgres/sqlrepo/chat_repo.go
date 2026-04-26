@@ -14,8 +14,8 @@ func NewChatRepo(db *sql.DB) *ChatRepo {
 	return &ChatRepo{db: db}
 }
 
-func (r *ChatRepo) Add(chatID int64) error {
-	_, execErr := r.db.ExecContext(context.Background(), `
+func (r *ChatRepo) Add(ctx context.Context, chatID int64) error {
+	_, execErr := r.db.ExecContext(ctx, `
 		INSERT INTO users (chat_id, username, updated_at)
 		VALUES ($1, '', NOW())
 		ON CONFLICT (chat_id)
@@ -32,9 +32,9 @@ func (r *ChatRepo) Add(chatID int64) error {
 	return nil
 }
 
-func (r *ChatRepo) Remove(chatID int64) error {
-	return execTx(context.Background(), r.db, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(context.Background(), `
+func (r *ChatRepo) Remove(ctx context.Context, chatID int64) error {
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		res, execErr := tx.ExecContext(ctx, `
 			DELETE FROM users
 			WHERE chat_id = $1
 		`, chatID)
@@ -49,7 +49,7 @@ func (r *ChatRepo) Remove(chatID int64) error {
 			return ErrChatNotFound
 		}
 
-		if _, cleanupErr := tx.ExecContext(context.Background(), `
+		if _, cleanupErr := tx.ExecContext(ctx, `
 			DELETE FROM links
 			WHERE NOT EXISTS (
 				SELECT 1 FROM subscriptions WHERE link_id = links.id
@@ -61,8 +61,8 @@ func (r *ChatRepo) Remove(chatID int64) error {
 	})
 }
 
-func (r *ChatRepo) Exists(chatID int64) (bool, error) {
-	row := r.db.QueryRowContext(context.Background(), `
+func (r *ChatRepo) Exists(ctx context.Context, chatID int64) (bool, error) {
+	row := r.db.QueryRowContext(ctx, `
 		SELECT EXISTS(
 			SELECT 1
 			FROM users
