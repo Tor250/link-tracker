@@ -1,81 +1,79 @@
-# LinkTracker
+# LinkTracker (hw-5)
 
-**LinkTracker** – Telegram-бот, который отслеживает изменения на веб-страницах и оперативно информирует пользователя о них.
+Scrapper и Bot поддерживают доставку уведомлений:
+- `kafka` (по умолчанию)
+- `http` / `grpc`
 
-## Быстрый старт
+Реализовано:
+- retry + DLQ в Bot consumer
+- Transactional Outbox в Scrapper
+- JSON и Avro (через Schema Registry)
 
-1. **Запусти PostgreSQL:**
-   ```bash
-   docker compose up -d postgres
-   ```
+## 1. Запуск инфраструктуры
 
-2. **Установи зависимости:**
-   ```bash
-   go mod tidy
-   ```
+```bash
+make infra-up
+```
 
-3. **Создай `.env` файл:**
-   ```bash
-   APP_TELEGRAM_TOKEN=your_telegram_bot_token
-   LOG_LEVEL=info
-   DATABASE_URL=postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable
-   ACCESS_TYPE=sql
-   SCRAPPER_URL=http://localhost:8080
-   BOT_URL=http://localhost:8081
-   ```
+## 2. Конфигурация
 
-4. **Загрузи переменные и запусти:**
-   ```bash
-   export $(cat .env | xargs)
-   make build
-   ./bin/bot &
-   ./bin/scrapper &
-   ```
+Создайте `.env`:
 
-## Переменные окружения
+```bash
+APP_TELEGRAM_TOKEN=your_telegram_bot_token
+LOG_LEVEL=info
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable
+ACCESS_TYPE=sql
 
-| Переменная | Значение | Описание |
-|-----------|---------|---------|
-| `APP_TELEGRAM_TOKEN` | `your_telegram_bot_token` | Токен Telegram-бота (обязателен для bot) |
-| `DATABASE_URL` | `postgres://...` | Подключение к PostgreSQL (по умолчанию localhost) |
-| `ACCESS_TYPE` | `sql` или `orm` | Способ работы с БД: raw SQL или Query Builder |
-| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` | Уровень логирования (по умолчанию `info`) |
-| `SCRAPPER_URL` | `http://localhost:8080` | Адрес Scrapper для связи через HTTP |
-| `BOT_URL` | `http://localhost:8081` | Адрес Bot для Webhook |
-| `SCRAPPER_TRANSPORT` | `http` или `grpc` | Тип коммуникации Scrapper (по умолчанию HTTP) |
-| `BOT_TRANSPORT` | `http` или `grpc` | Тип коммуникации Bot (по умолчанию HTTP) |
+SCRAPPER_HTTP_ADDR=:8080
+SCRAPPER_GRPC_ADDR=:8090
+BOT_HTTP_ADDR=:8081
+BOT_GRPC_ADDR=:8091
 
-## База данных
+SCRAPPER_TRANSPORT=http
+BOT_TRANSPORT=kafka
 
-Приложение использует **PostgreSQL** для сохранения данных между перезапусками:
-- Пользователи и чаты
-- Ссылки для отслеживания с поддержкой тегов
-- Подписки на ссылки
+KAFKA_BROKERS=localhost:9092,localhost:9093,localhost:9094
+KAFKA_TOPIC=link-updates
+KAFKA_DLQ_TOPIC=link-updates-dlq
+KAFKA_GROUP_ID=link-tracker-bot
+KAFKA_MESSAGE_FORMAT=json
+KAFKA_SCHEMA_REGISTRY_URL=http://localhost:8085
+KAFKA_MAX_RETRIES=3
+KAFKA_RETRY_BACKOFF_SECONDS=2
 
-Миграции БД применяются **автоматически** при запуске каждого сервиса через `golang-migrate`.
+OUTBOX_ENABLED=true
+OUTBOX_POLL_INTERVAL_SECONDS=2
+OUTBOX_BATCH_SIZE=100
+```
 
-Поддерживаются **две реализации** работы с БД (выбирается через `ACCESS_TYPE`):
-- `sql` — прямые SQL-запросы
-- `orm` — Query Builder (Squirrel)
+## 3. Запуск приложения
 
-## Тестирование
+```bash
+export $(cat .env | xargs)
+make build
+./bin/scrapper
+./bin/bot
+```
 
-### Unit тесты
+## 4. Настройки Kafka-топиков
+
+Топики создаются скриптом `scripts/create-kafka-topics.sh`:
+- `link-updates`: `partitions=6`, `replication-factor=3`, `min.insync.replicas=2`
+- `link-updates-dlq`: `partitions=3`, `replication-factor=3`, `min.insync.replicas=2`
+
+Причина выбора:
+- `replication-factor=3` для устойчивости к отказу брокера
+- `min.insync.replicas=2` + `acks=all` для надёжной записи
+- больше партиций в основном топике для масштабирования обработки
+
+## 5. Тесты
 
 ```bash
 make test
-```
-
-### Интеграционные тесты
-
-Интеграционные тесты используют Testcontainers для запуска реальных сервисов в Docker контейнерах.
-
-```bash
+make test-integration-db
 make test-integration
+make test-kafka-e2e
 ```
 
-Интеграционные тесты проверяют:
-- Запуск Scrapper сервиса в контейнере
-- Регистрацию чатов через HTTP API
-- Добавление/удаление ссылок для отслеживания
-- Получение списка отслеживаемых ссылок
+Kafka UI: `http://localhost:8086`

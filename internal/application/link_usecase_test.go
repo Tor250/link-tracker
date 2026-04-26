@@ -25,6 +25,10 @@ func (m *mockLinkRepo) Update(ctx context.Context, l domain.Link) error {
 	args := m.Called(ctx, l)
 	return args.Error(0)
 }
+func (m *mockLinkRepo) UpdateWithOutbox(ctx context.Context, l domain.Link, u domain.LinkUpdate) error {
+	args := m.Called(ctx, l, u)
+	return args.Error(0)
+}
 func (m *mockLinkRepo) Remove(ctx context.Context, cid int64, url string) error {
 	args := m.Called(ctx, cid, url)
 	return args.Error(0)
@@ -85,6 +89,16 @@ type mockBotNotifier struct{ mock.Mock }
 
 func (m *mockBotNotifier) Notify(ctx context.Context, u domain.LinkUpdate) error {
 	return m.Called(ctx, u).Error(0)
+}
+
+type mockDeferredBotNotifier struct{ mock.Mock }
+
+func (m *mockDeferredBotNotifier) Notify(ctx context.Context, u domain.LinkUpdate) error {
+	return m.Called(ctx, u).Error(0)
+}
+
+func (m *mockDeferredBotNotifier) Deferred() bool {
+	return true
 }
 
 func TestLinkUseCase_AddLink_Success(t *testing.T) {
@@ -264,6 +278,54 @@ func TestCheckAllLinks_StackOverflow_UpdateDetected(t *testing.T) {
 
 	so.AssertExpectations(t)
 	bot.AssertExpectations(t)
+	linkRepo.AssertExpectations(t)
+}
+
+func TestCheckAllLinks_UsesTransactionalOutboxForDeferredNotifier(t *testing.T) {
+	ctx := context.Background()
+	linkRepo := new(mockLinkRepo)
+	gh := new(mockGHClient)
+	bot := new(mockDeferredBotNotifier)
+
+	uc := NewLinkUseCase(
+		linkRepo,
+		nil,
+		gh,
+		nil,
+		bot,
+		WithCheckBatchSize(1),
+		WithCheckWorkers(1),
+	)
+
+	oldTime := time.Now().Add(-1 * time.Hour).UTC()
+	newTime := time.Now().UTC()
+	testURL := "https://github.com/owner/repo"
+
+	linkRepo.On("ListPage", ctx, 1, 0).Return([]domain.Link{
+		{URL: testURL, ChatID: 1, UpdatedAt: oldTime},
+	}, nil)
+	linkRepo.On("ListPage", ctx, 1, 1).Return([]domain.Link{}, nil)
+	gh.On("GetLastUpdated", ctx, "owner", "repo").Return(newTime, nil)
+	gh.On("GetSnapshot", ctx, "owner", "repo").Return(domain.LinkUpdate{
+		Description: "GitHub Issue\nТема: repo\nАвтор: octocat\nСоздано: 2024-01-01T10:00:00Z\nПревью: update",
+	}, nil)
+	linkRepo.On("UpdateWithOutbox", ctx,
+		mock.MatchedBy(func(l domain.Link) bool {
+			return l.URL == testURL && l.ChatID == 1 && l.UpdatedAt.Equal(newTime)
+		}),
+		mock.MatchedBy(func(u domain.LinkUpdate) bool {
+			return strings.TrimSpace(u.URL) == testURL &&
+				len(u.TgChatIDs) == 1 &&
+				u.TgChatIDs[0] == 1 &&
+				strings.Contains(u.Description, "GitHub Issue")
+		}),
+	).Return(nil)
+
+	uc.CheckAllLinks(ctx)
+
+	linkRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+	bot.AssertNotCalled(t, "Notify", mock.Anything, mock.Anything)
+	gh.AssertExpectations(t)
 	linkRepo.AssertExpectations(t)
 }
 

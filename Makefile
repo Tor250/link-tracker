@@ -13,7 +13,10 @@ help:
 	@echo "  \033[36mmake build\033[0m - Build all modules ($(MODULES))"
 	@$(foreach mod,$(MODULES),echo "  \033[36mmake build_$(mod)\033[0m - Build $(mod) module";)
 	@echo "  \033[36mmake test\033[0m - Run unit tests"
-	@echo "  \033[36mmake test-integration\033[0m - Run integration tests (tag: integration)"
+	@echo "  \033[36mmake test-integration-db\033[0m - Run postgres/repository integration tests"
+	@echo "  \033[36mmake test-integration\033[0m - Run integration tests from ./integration/..."
+	@echo "  \033[36mmake test-kafka-e2e\033[0m - Run Scrapper -> Kafka -> Bot integration test"
+	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka stack for local run"
 
 .PHONY: build
 build:
@@ -35,10 +38,20 @@ test:
 	@go test $(TEST_PACKAGES) -race -count=1 -coverprofile=$(COVERAGE_FILE)
 	@go tool cover -func=$(COVERAGE_FILE) | grep ^total | tr -s '\t'
 
-## test-integration: run integration tests with Testcontainers (+10 bonus)
+## test-integration-db: run postgres/repository integration tests
+.PHONY: test-integration-db
+test-integration-db:
+	@go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres
+
+## test-integration: run end-to-end integration tests from ./integration/...
 .PHONY: test-integration
 test-integration:
-	@echo "Building Docker image for Scrapper..."
-	@docker build -t link-tracker-scrapper:latest -f Dockerfile .
-	@echo "Running integration tests..."
-	@go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres ./integration/...
+	@go test -tags=integration -v -count=1 ./integration/...
+
+.PHONY: test-kafka-e2e
+test-kafka-e2e:
+	@go test -tags=integration -v -count=1 ./integration -run TestScrapperToKafkaToBot_Integration
+
+.PHONY: infra-up
+infra-up:
+	@docker compose up -d postgres zookeeper kafka-1 kafka-2 kafka-3 schema-registry kafka-ui topic-init

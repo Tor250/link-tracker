@@ -29,6 +29,19 @@ type Config struct {
 	CheckInterval        time.Duration
 	CheckBatchSize       int
 	CheckWorkers         int
+
+	KafkaBrokers           []string
+	KafkaTopic             string
+	KafkaDLQTopic          string
+	KafkaGroupID           string
+	KafkaMessageFormat     string
+	KafkaSchemaRegistryURL string
+	KafkaMaxRetries        int
+	KafkaRetryBackoff      time.Duration
+
+	OutboxEnabled      bool
+	OutboxPollInterval time.Duration
+	OutboxBatchSize    int
 }
 
 const (
@@ -46,6 +59,17 @@ const (
 	defaultCheckWorkers     = 4
 	minCheckBatchSize       = 50
 	maxCheckBatchSize       = 500
+	defaultKafkaBrokers     = "localhost:9092,localhost:9093,localhost:9094"
+	defaultKafkaTopic       = "link-updates"
+	defaultKafkaDLQTopic    = "link-updates-dlq"
+	defaultKafkaGroupID     = "link-tracker-bot"
+	defaultKafkaFormat      = "json"
+	defaultSchemaRegistry   = "http://localhost:8085"
+	defaultKafkaMaxRetries  = 3
+	defaultKafkaBackoff     = 2 * time.Second
+	defaultOutboxEnabled    = true
+	defaultOutboxPoll       = 2 * time.Second
+	defaultOutboxBatchSize  = 100
 )
 
 // Load загружает конфигурацию для bot и требует Telegram-токен
@@ -88,26 +112,40 @@ func load(requireToken bool) (*Config, error) {
 	checkBatchSize := normalizeBatchSize(os.Getenv("SCRAPPER_BATCH_SIZE"), defaultCheckBatchSize)
 	checkWorkers := normalizePositiveInt(os.Getenv("SCRAPPER_WORKERS"), defaultCheckWorkers)
 	checkInterval := normalizeDurationSeconds(os.Getenv("SCRAPPER_INTERVAL_SECONDS"), defaultCheckInterval)
+	kafkaBackoff := normalizeDurationSeconds(os.Getenv("KAFKA_RETRY_BACKOFF_SECONDS"), defaultKafkaBackoff)
+	outboxPoll := normalizeDurationSeconds(os.Getenv("OUTBOX_POLL_INTERVAL_SECONDS"), defaultOutboxPoll)
+	outboxEnabled := normalizeBool(os.Getenv("OUTBOX_ENABLED"), defaultOutboxEnabled)
 
 	return &Config{
-		TelegramToken:        token,
-		LogLevel:             level,
-		GitHubToken:          strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		DatabaseURL:          databaseURL,
-		AccessType:           accessType,
-		BotHTTPAddr:          envOrDefault("BOT_HTTP_ADDR", defaultBotHTTPAddr),
-		BotGRPCAddr:          envOrDefault("BOT_GRPC_ADDR", defaultBotGRPCAddr),
-		BotTransport:         normalizeTransport(os.Getenv("BOT_TRANSPORT")),
-		BotURL:               envOrDefault("BOT_URL", defaultBotURL),
-		ScrapperHTTPAddr:     envOrDefault("SCRAPPER_HTTP_ADDR", defaultScrapperHTTPAddr),
-		ScrapperGRPCAddr:     envOrDefault("SCRAPPER_GRPC_ADDR", defaultScrapperGRPCAddr),
-		ScrapperTransport:    normalizeTransport(os.Getenv("SCRAPPER_TRANSPORT")),
-		ScrapperURL:          envOrDefault("SCRAPPER_URL", defaultScrapperURL),
-		GitHubBaseURL:        envOrDefault("GITHUB_API_BASE_URL", defaultGitHubBaseURL),
-		StackOverflowBaseURL: envOrDefault("STACKOVERFLOW_API_BASE_URL", defaultStackOverflowURL),
-		CheckInterval:        checkInterval,
-		CheckBatchSize:       checkBatchSize,
-		CheckWorkers:         checkWorkers,
+		TelegramToken:          token,
+		LogLevel:               level,
+		GitHubToken:            strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		DatabaseURL:            databaseURL,
+		AccessType:             accessType,
+		BotHTTPAddr:            envOrDefault("BOT_HTTP_ADDR", defaultBotHTTPAddr),
+		BotGRPCAddr:            envOrDefault("BOT_GRPC_ADDR", defaultBotGRPCAddr),
+		BotTransport:           normalizeBotTransport(os.Getenv("BOT_TRANSPORT")),
+		BotURL:                 envOrDefault("BOT_URL", defaultBotURL),
+		ScrapperHTTPAddr:       envOrDefault("SCRAPPER_HTTP_ADDR", defaultScrapperHTTPAddr),
+		ScrapperGRPCAddr:       envOrDefault("SCRAPPER_GRPC_ADDR", defaultScrapperGRPCAddr),
+		ScrapperTransport:      normalizeTransport(os.Getenv("SCRAPPER_TRANSPORT")),
+		ScrapperURL:            envOrDefault("SCRAPPER_URL", defaultScrapperURL),
+		GitHubBaseURL:          envOrDefault("GITHUB_API_BASE_URL", defaultGitHubBaseURL),
+		StackOverflowBaseURL:   envOrDefault("STACKOVERFLOW_API_BASE_URL", defaultStackOverflowURL),
+		CheckInterval:          checkInterval,
+		CheckBatchSize:         checkBatchSize,
+		CheckWorkers:           checkWorkers,
+		KafkaBrokers:           normalizeBrokers(envOrDefault("KAFKA_BROKERS", defaultKafkaBrokers)),
+		KafkaTopic:             envOrDefault("KAFKA_TOPIC", defaultKafkaTopic),
+		KafkaDLQTopic:          envOrDefault("KAFKA_DLQ_TOPIC", defaultKafkaDLQTopic),
+		KafkaGroupID:           envOrDefault("KAFKA_GROUP_ID", defaultKafkaGroupID),
+		KafkaMessageFormat:     normalizeMessageFormat(os.Getenv("KAFKA_MESSAGE_FORMAT")),
+		KafkaSchemaRegistryURL: envOrDefault("KAFKA_SCHEMA_REGISTRY_URL", defaultSchemaRegistry),
+		KafkaMaxRetries:        normalizePositiveInt(os.Getenv("KAFKA_MAX_RETRIES"), defaultKafkaMaxRetries),
+		KafkaRetryBackoff:      kafkaBackoff,
+		OutboxEnabled:          outboxEnabled,
+		OutboxPollInterval:     outboxPoll,
+		OutboxBatchSize:        normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
 	}, nil
 }
 
@@ -134,6 +172,43 @@ func normalizeTransport(raw string) string {
 		return "http"
 	}
 	return transport
+}
+
+func normalizeBotTransport(raw string) string {
+	transport := strings.ToLower(strings.TrimSpace(raw))
+	switch transport {
+	case "", "kafka":
+		return "kafka"
+	case "grpc":
+		return "grpc"
+	default:
+		return "http"
+	}
+}
+
+func normalizeMessageFormat(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "avro":
+		return "avro"
+	default:
+		return "json"
+	}
+}
+
+func normalizeBrokers(raw string) []string {
+	parts := strings.Split(raw, ",")
+	brokers := make([]string, 0, len(parts))
+	for _, part := range parts {
+		broker := strings.TrimSpace(part)
+		if broker == "" {
+			continue
+		}
+		brokers = append(brokers, broker)
+	}
+	if len(brokers) == 0 {
+		return []string{"localhost:9092"}
+	}
+	return brokers
 }
 
 func normalizePositiveInt(raw string, fallback int) int {
@@ -178,4 +253,16 @@ func normalizeDurationSeconds(raw string, fallback time.Duration) time.Duration 
 		return fallback
 	}
 	return time.Duration(parsed) * time.Second
+}
+
+func normalizeBool(raw string, fallback bool) bool {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	switch raw {
+	case "1", "true", "yes", "y", "on":
+		return true
+	case "0", "false", "no", "n", "off":
+		return false
+	default:
+		return fallback
+	}
 }

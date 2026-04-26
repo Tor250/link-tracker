@@ -23,6 +23,7 @@ import (
 	"link-tracker/internal/infrastructure/config"
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/httpserver"
+	kafkainfra "link-tracker/internal/infrastructure/kafka"
 	pginfra "link-tracker/internal/infrastructure/postgres"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"
@@ -45,6 +46,7 @@ type App struct {
 	grpcListener        net.Listener
 	grpcAddr            string
 	updates             <-chan tgbotapi.Update
+	kafkaConsumer       *kafkainfra.Consumer
 }
 
 func New(cfg *config.Config) (_ *App, err error) {
@@ -93,6 +95,16 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("start bot grpc server: %w", grpcErr)
 	}
 
+	var kafkaConsumer *kafkainfra.Consumer
+	if cfg.BotTransport == "kafka" {
+		consumer, consumerErr := kafkainfra.NewConsumer(cfg, bot)
+		if consumerErr != nil {
+			_ = closeScrapperClient()
+			return nil, fmt.Errorf("initialize kafka consumer: %w", consumerErr)
+		}
+		kafkaConsumer = consumer
+	}
+
 	return &App{
 		db:                  db,
 		closeScrapperClient: closeScrapperClient,
@@ -105,20 +117,36 @@ func New(cfg *config.Config) (_ *App, err error) {
 		grpcListener:        grpcListener,
 		grpcAddr:            cfg.BotGRPCAddr,
 		updates:             newBotUpdates(tgBot),
+		kafkaConsumer:       kafkaConsumer,
 	}, nil
 }
 
 func (a *App) Run() error {
+	errCh := make(chan error, 1)
+
 	go serveBotHTTP(a.httpSrv, a.httpAddr)
 	go serveBotGRPC(a.grpcServer, a.grpcListener, a.grpcAddr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if a.kafkaConsumer != nil {
+		go func() {
+			if err := a.kafkaConsumer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				errCh <- err
+			}
+		}()
+	}
+
 	slog.Info("Bot started, listening for updates")
 
 	for {
 		select {
+		case runErr := <-errCh:
+			slog.Error("Kafka consumer failed", slog.Any("error", runErr))
+			a.rawBot.StopReceivingUpdates()
+			a.shutdown()
+			return fmt.Errorf("run kafka consumer: %w", runErr)
 		case <-ctx.Done():
 			slog.Info("Shutdown signal received, stopping bot")
 			a.rawBot.StopReceivingUpdates()
@@ -139,6 +167,11 @@ func (a *App) Run() error {
 }
 
 func (a *App) Close() {
+	if a.kafkaConsumer != nil {
+		if closeErr := a.kafkaConsumer.Close(); closeErr != nil {
+			slog.Warn("Failed to close kafka consumer", slog.Any("error", closeErr))
+		}
+	}
 	if a.closeScrapperClient != nil {
 		if closeErr := a.closeScrapperClient(); closeErr != nil {
 			slog.Warn("Failed to close scrapper client", slog.Any("error", closeErr))

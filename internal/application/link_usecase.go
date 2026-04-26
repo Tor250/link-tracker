@@ -269,18 +269,29 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 		return nil
 	}
 
-	updatedLink := link
-	updatedLink.UpdatedAt = lastUpdated
-	if updateErr := uc.links.Update(ctx, updatedLink); updateErr != nil {
-		return fmt.Errorf("update link: %w", updateErr)
-	}
-
 	notification, err := uc.fetchNotification(ctx, link)
 	if err != nil {
 		return err
 	}
 	notification.URL = link.URL
 	notification.TgChatIDs = []int64{link.ChatID}
+
+	updatedLink := link
+	updatedLink.UpdatedAt = lastUpdated
+
+	if useOutbox(uc.bot) {
+		outboxRepo, ok := uc.links.(domain.LinkOutboxRepository)
+		if ok {
+			if updateErr := outboxRepo.UpdateWithOutbox(ctx, updatedLink, notification); updateErr != nil {
+				return fmt.Errorf("update link with outbox: %w", updateErr)
+			}
+			return nil
+		}
+	}
+
+	if updateErr := uc.links.Update(ctx, updatedLink); updateErr != nil {
+		return fmt.Errorf("update link: %w", updateErr)
+	}
 
 	slog.Info("Update detected, sending notification",
 		slog.String("url", link.URL),
@@ -293,6 +304,11 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 	}
 
 	return nil
+}
+
+func useOutbox(bot domain.BotNotifier) bool {
+	deferredNotifier, ok := bot.(domain.DeferredBotNotifier)
+	return ok && deferredNotifier.Deferred()
 }
 
 func (uc *LinkUseCase) fetchNotification(ctx context.Context, link domain.Link) (domain.LinkUpdate, error) {

@@ -12,6 +12,12 @@ type LinkRepository interface {
 	ListAll(ctx context.Context) ([]Link, error)
 }
 
+// LinkOutboxRepository extends LinkRepository with atomic update+outbox write.
+// It is used when notifications are delivered asynchronously via transactional outbox.
+type LinkOutboxRepository interface {
+	UpdateWithOutbox(ctx context.Context, link Link, update LinkUpdate) error
+}
+
 type TagRepository interface {
 	Add(ctx context.Context, tag Tag) error
 	Update(ctx context.Context, chatID int64, url, oldTag, newTag string) error

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/postgres"
@@ -256,6 +257,64 @@ func runRepoSuite(t *testing.T, newSuite func(*sql.DB) repoSuite) {
 
 		dupErr := suite.links.Add(ctx, domain.Link{URL: linkURL, ChatID: chatID})
 		require.ErrorIs(t, dupErr, suite.duplicate)
+	})
+
+	t.Run("update with outbox is atomic", func(t *testing.T) {
+		const chatID = int64(601)
+		const linkURL = "https://github.com/test/outbox"
+		startedAt := time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC)
+		updatedAt := startedAt.Add(1 * time.Hour)
+		rolledBackAt := updatedAt.Add(1 * time.Hour)
+
+		txRepo, ok := suite.links.(domain.LinkOutboxRepository)
+		require.True(t, ok, "link repo should support transactional outbox")
+
+		require.NoError(t, suite.chat.Add(ctx, chatID))
+		require.NoError(t, suite.links.Add(ctx, domain.Link{
+			URL:       linkURL,
+			ChatID:    chatID,
+			UpdatedAt: startedAt,
+		}))
+
+		require.NoError(t, txRepo.UpdateWithOutbox(ctx, domain.Link{
+			URL:       linkURL,
+			ChatID:    chatID,
+			UpdatedAt: updatedAt,
+		}, domain.LinkUpdate{
+			ID:          1,
+			URL:         linkURL,
+			Description: "updated",
+			TgChatIDs:   []int64{chatID},
+		}))
+
+		list, listErr := suite.links.List(ctx, chatID, nil)
+		require.NoError(t, listErr)
+		require.Len(t, list, 1)
+		assert.Equal(t, updatedAt.Unix(), list[0].UpdatedAt.Unix())
+
+		var outboxCount int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox_events`).Scan(&outboxCount))
+		assert.Equal(t, 1, outboxCount)
+
+		_, dropErr := db.ExecContext(ctx, `DROP TABLE outbox_events`)
+		require.NoError(t, dropErr)
+
+		updateErr := txRepo.UpdateWithOutbox(ctx, domain.Link{
+			URL:       linkURL,
+			ChatID:    chatID,
+			UpdatedAt: rolledBackAt,
+		}, domain.LinkUpdate{
+			ID:          2,
+			URL:         linkURL,
+			Description: "should rollback",
+			TgChatIDs:   []int64{chatID},
+		})
+		require.Error(t, updateErr)
+
+		list, listErr = suite.links.List(ctx, chatID, nil)
+		require.NoError(t, listErr)
+		require.Len(t, list, 1)
+		assert.Equal(t, updatedAt.Unix(), list[0].UpdatedAt.Unix(), "link update must be rolled back when outbox write fails")
 	})
 }
 

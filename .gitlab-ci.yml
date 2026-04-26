@@ -52,8 +52,8 @@ integration_test_db:
     - when: never
 
   script:
-    - apk add --no-cache go gcc musl-dev
-    - go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres
+    - apk add --no-cache go gcc musl-dev make
+    - make test-integration-db
 
 integration_test_e2e:
   image: docker
@@ -68,8 +68,8 @@ integration_test_e2e:
     - name: docker:dind
       alias: docker
   script:
-    - apk add --no-cache go gcc musl-dev
-    - go test -tags=integration -v -count=1 ./integration/...
+    - apk add --no-cache go gcc musl-dev make
+    - make test-integration
   rules:
     - if: $CI_MERGE_REQUEST_ID
     - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"

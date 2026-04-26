@@ -18,3 +18,9 @@ type StackOverflowClient interface {
 type BotNotifier interface {
 	Notify(ctx context.Context, update LinkUpdate) error
 }
+
+// DeferredBotNotifier marks notifiers that enqueue delivery instead of pushing immediately.
+type DeferredBotNotifier interface {
+	BotNotifier
+	Deferred() bool
+}

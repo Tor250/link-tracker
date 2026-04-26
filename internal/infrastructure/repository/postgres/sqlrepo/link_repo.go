@@ -3,6 +3,7 @@ package sqlrepo
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -41,30 +42,16 @@ func (r *LinkRepo) Add(ctx context.Context, link domain.Link) error {
 
 func (r *LinkRepo) Update(ctx context.Context, link domain.Link) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
-		updatedAt := normalizeUpdatedAt(link.UpdatedAt)
-		linkID, exists, err := findLinkID(ctx, tx, link.URL)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			return ErrLinkNotFound
-		}
+		return r.updateInTx(ctx, tx, link)
+	})
+}
 
-		linked, err := subscriptionExists(ctx, tx, link.ChatID, linkID)
-		if err != nil {
-			return err
+func (r *LinkRepo) UpdateWithOutbox(ctx context.Context, link domain.Link, update domain.LinkUpdate) error {
+	return execTx(ctx, r.db, func(tx *sql.Tx) error {
+		if updateErr := r.updateInTx(ctx, tx, link); updateErr != nil {
+			return updateErr
 		}
-		if !linked {
-			return ErrLinkNotFound
-		}
-
-		if _, execErr := tx.ExecContext(ctx, `UPDATE links SET updated_at = $2 WHERE id = $1`, linkID, updatedAt); execErr != nil {
-			return fmt.Errorf("touch link: %w", execErr)
-		}
-		if _, execErr := tx.ExecContext(ctx, `UPDATE subscriptions SET updated_at = $3 WHERE chat_id = $1 AND link_id = $2`, link.ChatID, linkID, updatedAt); execErr != nil {
-			return fmt.Errorf("touch subscription: %w", execErr)
-		}
-		return nil
+		return r.insertOutboxInTx(ctx, tx, update)
 	})
 }
 
@@ -162,6 +149,47 @@ func (r *LinkRepo) ensureLink(ctx context.Context, tx *sql.Tx, url string, chatI
 		return 0, fmt.Errorf("touch link: %w", execErr)
 	}
 	return linkID, nil
+}
+
+func (r *LinkRepo) updateInTx(ctx context.Context, tx *sql.Tx, link domain.Link) error {
+	updatedAt := normalizeUpdatedAt(link.UpdatedAt)
+	linkID, exists, err := findLinkID(ctx, tx, link.URL)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrLinkNotFound
+	}
+
+	linked, err := subscriptionExists(ctx, tx, link.ChatID, linkID)
+	if err != nil {
+		return err
+	}
+	if !linked {
+		return ErrLinkNotFound
+	}
+
+	if _, execErr := tx.ExecContext(ctx, `UPDATE links SET updated_at = $2 WHERE id = $1`, linkID, updatedAt); execErr != nil {
+		return fmt.Errorf("touch link: %w", execErr)
+	}
+	if _, execErr := tx.ExecContext(ctx, `UPDATE subscriptions SET updated_at = $3 WHERE chat_id = $1 AND link_id = $2`, link.ChatID, linkID, updatedAt); execErr != nil {
+		return fmt.Errorf("touch subscription: %w", execErr)
+	}
+	return nil
+}
+
+func (r *LinkRepo) insertOutboxInTx(ctx context.Context, tx *sql.Tx, update domain.LinkUpdate) error {
+	payload, err := json.Marshal(update)
+	if err != nil {
+		return fmt.Errorf("marshal outbox payload: %w", err)
+	}
+	if _, execErr := tx.ExecContext(ctx, `
+		INSERT INTO outbox_events (payload, status, attempts, created_at, updated_at)
+		VALUES ($1, 'pending', 0, NOW(), NOW())
+	`, payload); execErr != nil {
+		return fmt.Errorf("insert outbox event: %w", execErr)
+	}
+	return nil
 }
 
 func (r *LinkRepo) upsertSubscription(ctx context.Context, tx *sql.Tx, chatID, linkID int64, updatedAt time.Time) error {

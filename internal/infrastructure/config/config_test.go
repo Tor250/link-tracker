@@ -46,6 +46,14 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, "info", cfg.LogLevel)
 	assert.Equal(t, "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable", cfg.DatabaseURL)
 	assert.Equal(t, "sql", cfg.AccessType)
+	assert.Equal(t, "kafka", cfg.BotTransport)
+	assert.Equal(t, "json", cfg.KafkaMessageFormat)
+	assert.Equal(t, "link-updates", cfg.KafkaTopic)
+	assert.Equal(t, "link-updates-dlq", cfg.KafkaDLQTopic)
+	assert.Equal(t, "link-tracker-bot", cfg.KafkaGroupID)
+	assert.Equal(t, "http://localhost:8085", cfg.KafkaSchemaRegistryURL)
+	assert.Equal(t, 3, cfg.KafkaMaxRetries)
+	assert.True(t, cfg.OutboxEnabled)
 	assert.Equal(t, 100, cfg.CheckBatchSize)
 	assert.Equal(t, 4, cfg.CheckWorkers)
 }
@@ -65,9 +73,28 @@ func TestLoadScrapper_BatchSizeNormalization(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 50, cfg.CheckBatchSize)
 	assert.Equal(t, 4, cfg.CheckWorkers)
+	assert.Equal(t, "kafka", cfg.BotTransport)
 
 	t.Setenv("SCRAPPER_BATCH_SIZE", "900")
 	cfg, err = config.LoadScrapper()
 	require.NoError(t, err)
 	assert.Equal(t, 500, cfg.CheckBatchSize)
+}
+
+func TestLoad_KafkaOverrides(t *testing.T) {
+	t.Setenv("APP_TELEGRAM_TOKEN", "token")
+	t.Setenv("BOT_TRANSPORT", "grpc")
+	t.Setenv("KAFKA_BROKERS", "kafka-1:9092, kafka-2:9092")
+	t.Setenv("KAFKA_MESSAGE_FORMAT", "avro")
+	t.Setenv("KAFKA_MAX_RETRIES", "7")
+	t.Setenv("OUTBOX_ENABLED", "false")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, "grpc", cfg.BotTransport)
+	assert.Equal(t, []string{"kafka-1:9092", "kafka-2:9092"}, cfg.KafkaBrokers)
+	assert.Equal(t, "avro", cfg.KafkaMessageFormat)
+	assert.Equal(t, 7, cfg.KafkaMaxRetries)
+	assert.False(t, cfg.OutboxEnabled)
 }

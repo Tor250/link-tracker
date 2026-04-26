@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"link-tracker/internal/infrastructure/config"
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/httpserver"
+	kafkainfra "link-tracker/internal/infrastructure/kafka"
 	"link-tracker/internal/infrastructure/postgres"
 	"link-tracker/internal/infrastructure/repository"
 )
@@ -31,6 +33,7 @@ const (
 	shutdownTimeout = 5 * time.Second
 	contextTimeout  = 30 * time.Second
 	updateTimeout   = 3 * time.Second
+	serverRoutines  = 3
 )
 
 type App struct {
@@ -45,6 +48,7 @@ type App struct {
 	grpcServer       *grpc.Server
 	grpcListener     net.Listener
 	scheduler        gocron.Scheduler
+	outboxDispatcher *kafkainfra.OutboxDispatcher
 }
 
 func New(cfg *config.Config) (_ *App, err error) {
@@ -73,9 +77,9 @@ func New(cfg *config.Config) (_ *App, err error) {
 	}
 
 	ghClient, soClient := client.NewScrapperDataClients(cfg)
-	botNotifier, closeBotNotifier, notifierErr := client.NewBotNotifier(cfg)
+	botNotifier, closeBotNotifier, outboxDispatcher, notifierErr := initializeBotNotifier(cfg, db)
 	if notifierErr != nil {
-		return nil, fmt.Errorf("initialize bot notifier: %w", notifierErr)
+		return nil, notifierErr
 	}
 
 	uc := application.NewLinkUseCase(
@@ -113,11 +117,12 @@ func New(cfg *config.Config) (_ *App, err error) {
 		grpcServer:       grpcServer,
 		grpcListener:     grpcListener,
 		scheduler:        scheduler,
+		outboxDispatcher: outboxDispatcher,
 	}, nil
 }
 
 func (a *App) Run() error {
-	errCh := make(chan error, 2)
+	errCh := make(chan error, serverRoutines)
 
 	go func() {
 		if serveErr := serveScrapperHTTP(a.httpSrv, a.httpAddr); serveErr != nil {
@@ -133,6 +138,14 @@ func (a *App) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if a.outboxDispatcher != nil {
+		go func() {
+			if dispatchErr := a.outboxDispatcher.Run(ctx); dispatchErr != nil && !errors.Is(dispatchErr, context.Canceled) {
+				errCh <- fmt.Errorf("outbox dispatcher failed: %w", dispatchErr)
+			}
+		}()
+	}
+
 	select {
 	case <-ctx.Done():
 		slog.Info("Shutdown signal received, stopping scrapper")
@@ -142,6 +155,33 @@ func (a *App) Run() error {
 		a.shutdown()
 		return runErr
 	}
+}
+
+func initializeBotNotifier(
+	cfg *config.Config,
+	db *sql.DB,
+) (domain.BotNotifier, func() error, *kafkainfra.OutboxDispatcher, error) {
+	if strings.EqualFold(cfg.BotTransport, "kafka") && cfg.OutboxEnabled {
+		producer, producerErr := kafkainfra.NewProducer(cfg)
+		if producerErr != nil {
+			return nil, nil, nil, fmt.Errorf("initialize outbox producer: %w", producerErr)
+		}
+		store := kafkainfra.NewOutboxStore(db)
+		dispatcher := kafkainfra.NewOutboxDispatcher(
+			store,
+			producer,
+			cfg.OutboxPollInterval,
+			cfg.OutboxBatchSize,
+			cfg.KafkaMaxRetries,
+		)
+		return kafkainfra.NewOutboxNotifier(store), producer.Close, dispatcher, nil
+	}
+
+	notifier, closeNotifier, notifierErr := client.NewBotNotifier(cfg)
+	if notifierErr != nil {
+		return nil, nil, nil, fmt.Errorf("initialize bot notifier: %w", notifierErr)
+	}
+	return notifier, closeNotifier, nil, nil
 }
 
 func (a *App) Close() {

@@ -9,6 +9,7 @@ import (
 	"link-tracker/internal/application/handler"
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/config"
+	kafkainfra "link-tracker/internal/infrastructure/kafka"
 )
 
 const defaultHTTPClientTimeout = 10 * time.Second
@@ -37,6 +38,12 @@ func NewScrapperClient(cfg *config.Config) (handler.ScrapperClient, func() error
 func NewBotNotifier(cfg *config.Config) (domain.BotNotifier, func() error, error) {
 	transport := strings.ToLower(strings.TrimSpace(cfg.BotTransport))
 	switch transport {
+	case "kafka":
+		producer, err := kafkainfra.NewProducer(cfg)
+		if err != nil {
+			return nil, nil, fmt.Errorf("initialize kafka producer: %w", err)
+		}
+		return producer, producer.Close, nil
 	case "grpc":
 		grpcClient, err := NewBotGRPCClient(cfg.BotGRPCAddr)
 		if err != nil {
