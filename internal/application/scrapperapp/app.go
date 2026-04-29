@@ -28,9 +28,10 @@ import (
 )
 
 const (
-	shutdownTimeout = 5 * time.Second
-	contextTimeout  = 30 * time.Second
-	updateTimeout   = 3 * time.Second
+	shutdownTimeout   = 5 * time.Second
+	contextTimeout    = 30 * time.Second
+	updateTimeout     = 3 * time.Second
+	errorChBufferSize = 2
 )
 
 type App struct {
@@ -109,7 +110,7 @@ func New(cfg *config.Config) (_ *App, err error) {
 }
 
 func (a *App) Run() error {
-	errCh := make(chan error, 2)
+	errCh := make(chan error, errorChBufferSize)
 
 	go func() {
 		if serveErr := serveScrapperHTTP(a.httpSrv, a.httpAddr); serveErr != nil {

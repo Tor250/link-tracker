@@ -1,3 +1,4 @@
+// Package shared contains shared PostgreSQL repository helpers.
 package shared
 
 import (

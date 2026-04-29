@@ -24,19 +24,35 @@ func normalizeTags(tags []string) []string {
 }
 
 func normalizeTag(tag string) (string, error) {
-	return shared.NormalizeTag(tag)
+	normalized, err := shared.NormalizeTag(tag)
+	if err != nil {
+		return "", fmt.Errorf("normalize tag: %w", err)
+	}
+	return normalized, nil
 }
 
 func scanLinks(rows *sql.Rows) ([]domain.Link, error) {
-	return shared.ScanLinks(rows)
+	links, err := shared.ScanLinks(rows)
+	if err != nil {
+		return nil, fmt.Errorf("scan links: %w", err)
+	}
+	return links, nil
 }
 
 func execTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	return shared.ExecTx(ctx, db, fn)
+	err := shared.ExecTx(ctx, db, fn)
+	if err != nil {
+		return fmt.Errorf("exec transaction: %w", err)
+	}
+	return nil
 }
 
 func ensureChatExists(ctx context.Context, tx *sql.Tx, chatID int64) error {
-	return shared.EnsureChatExists(ctx, tx, chatID)
+	err := shared.EnsureChatExists(ctx, tx, chatID)
+	if err != nil {
+		return fmt.Errorf("ensure chat exists: %w", err)
+	}
+	return nil
 }
 
 func findLinkID(ctx context.Context, tx *sql.Tx, url string) (int64, bool, error) {
