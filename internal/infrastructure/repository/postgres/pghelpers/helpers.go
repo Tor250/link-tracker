@@ -1,5 +1,4 @@
-// Package shared contains shared PostgreSQL repository helpers.
-package shared
+package pghelpers
 
 import (
 	"context"

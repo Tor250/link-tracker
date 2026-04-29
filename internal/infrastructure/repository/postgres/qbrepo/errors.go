@@ -1,12 +1,12 @@
 package qbrepo
 
-import "link-tracker/internal/infrastructure/repository/postgres/shared"
+import "link-tracker/internal/infrastructure/repository/postgres/pghelpers"
 
 var (
-	ErrUserNotFound      = shared.ErrUserNotFound
-	ErrChatNotFound      = shared.ErrChatNotFound
-	ErrLinkNotFound      = shared.ErrLinkNotFound
-	ErrLinkAlreadyExists = shared.ErrLinkAlreadyExists
-	ErrTagNotFound       = shared.ErrTagNotFound
-	ErrTagAlreadyExists  = shared.ErrTagAlreadyExists
+	ErrUserNotFound      = pghelpers.ErrUserNotFound
+	ErrChatNotFound      = pghelpers.ErrChatNotFound
+	ErrLinkNotFound      = pghelpers.ErrLinkNotFound
+	ErrLinkAlreadyExists = pghelpers.ErrLinkAlreadyExists
+	ErrTagNotFound       = pghelpers.ErrTagNotFound
+	ErrTagAlreadyExists  = pghelpers.ErrTagAlreadyExists
 )
