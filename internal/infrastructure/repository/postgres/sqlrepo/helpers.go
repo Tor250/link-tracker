@@ -1,5 +1,6 @@
 package sqlrepo
 
+// Package shared contains shared PostgreSQL repository helpers.
 import (
 	"context"
 	"database/sql"
