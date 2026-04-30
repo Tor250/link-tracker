@@ -145,53 +145,50 @@ func (uc *LinkUseCase) ListLinks(ctx context.Context, chatID int64, tag *string)
 }
 
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
-	links, listErr := uc.links.ListAll(ctx)
-	if listErr != nil {
-		slog.Error("Failed to list links for checking", slog.Any("error", listErr))
-		return
-	}
-
-	slog.Debug("Starting link check cycle", slog.Int("count", len(links)))
-	if len(links) == 0 {
-		return
-	}
-
 	batchSize := uc.checkBatchSize
 	if batchSize <= 0 {
-		batchSize = len(links)
+		batchSize = 1
 	}
-	if batchSize <= 0 {
-		return
-	}
-
 	workers := uc.checkWorkers
 	if workers <= 0 {
 		workers = 1
 	}
 
-	for start := 0; start < len(links); start += batchSize {
-		end := start + batchSize
-		if end > len(links) {
-			end = len(links)
+	for offset := 0; ; offset += batchSize {
+		links, listErr := uc.links.ListPage(ctx, batchSize, offset)
+		if listErr != nil {
+			slog.Error("Failed to list links for checking",
+				slog.Int("offset", offset),
+				slog.Any("error", listErr))
+			return
+		}
+		if len(links) == 0 {
+			return
 		}
 
-		failures := uc.processBatch(ctx, links[start:end], workers)
-		if len(failures) == 0 {
-			continue
-		}
+		slog.Debug("Starting link check batch",
+			slog.Int("count", len(links)),
+			slog.Int("offset", offset))
 
-		for _, failure := range failures {
-			slog.Warn("Failed to process link",
-				slog.String("url", failure.link.URL),
-				slog.Int64("chat_id", failure.link.ChatID),
-				slog.Any("error", failure.err))
-			if uc.bot != nil {
-				_ = uc.bot.Notify(ctx, domain.LinkUpdate{
-					URL:         failure.link.URL,
-					Description: "Не удалось обработать ссылку",
-					TgChatIDs:   []int64{failure.link.ChatID},
-				})
+		failures := uc.processBatch(ctx, links, workers)
+		if len(failures) > 0 {
+			for _, failure := range failures {
+				slog.Warn("Failed to process link",
+					slog.String("url", failure.link.URL),
+					slog.Int64("chat_id", failure.link.ChatID),
+					slog.Any("error", failure.err))
+				if uc.bot != nil {
+					_ = uc.bot.Notify(ctx, domain.LinkUpdate{
+						URL:         failure.link.URL,
+						Description: "Не удалось обработать ссылку",
+						TgChatIDs:   []int64{failure.link.ChatID},
+					})
+				}
 			}
+		}
+
+		if len(links) < batchSize {
+			return
 		}
 	}
 }
@@ -278,21 +275,59 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 		return fmt.Errorf("update link: %w", updateErr)
 	}
 
+	notification, err := uc.fetchNotification(ctx, link)
+	if err != nil {
+		return err
+	}
+	notification.URL = link.URL
+	notification.TgChatIDs = []int64{link.ChatID}
+
 	slog.Info("Update detected, sending notification",
 		slog.String("url", link.URL),
 		slog.Int64("chat_id", link.ChatID))
 
 	if uc.bot != nil {
-		if notifyErr := uc.bot.Notify(ctx, domain.LinkUpdate{
-			URL:         link.URL,
-			Description: "Update detected",
-			TgChatIDs:   []int64{link.ChatID},
-		}); notifyErr != nil {
+		if notifyErr := uc.bot.Notify(ctx, notification); notifyErr != nil {
 			return fmt.Errorf("notify update: %w", notifyErr)
 		}
 	}
 
 	return nil
+}
+
+func (uc *LinkUseCase) fetchNotification(ctx context.Context, link domain.Link) (domain.LinkUpdate, error) {
+	switch {
+	case isGitHubURL(link.URL):
+		owner, repo := parseGitHubURL(link.URL)
+		if owner == "" || repo == "" {
+			return domain.LinkUpdate{}, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
+		}
+		if uc.gh == nil {
+			return domain.LinkUpdate{}, errors.New("GitHub client is not configured")
+		}
+
+		snapshot, err := uc.gh.GetSnapshot(ctx, owner, repo)
+		if err != nil {
+			return domain.LinkUpdate{}, fmt.Errorf("fetch GitHub snapshot: %w", err)
+		}
+		return snapshot, nil
+	case isStackOverflowURL(link.URL):
+		questionID := parseStackOverflowID(link.URL)
+		if questionID == "" {
+			return domain.LinkUpdate{}, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
+		}
+		if uc.so == nil {
+			return domain.LinkUpdate{}, errors.New("StackOverflow client is not configured")
+		}
+
+		snapshot, err := uc.so.GetSnapshot(ctx, questionID)
+		if err != nil {
+			return domain.LinkUpdate{}, fmt.Errorf("fetch StackOverflow snapshot: %w", err)
+		}
+		return snapshot, nil
+	default:
+		return domain.LinkUpdate{}, nil
+	}
 }
 
 func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool, error) {

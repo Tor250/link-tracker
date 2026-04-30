@@ -11,6 +11,8 @@ import (
 	"link-tracker/internal/infrastructure/repository/postgres/pghelpers"
 )
 
+const offsetParamOffset = 2
+
 func normalizeUpdatedAt(updatedAt time.Time) time.Time {
 	return pghelpers.NormalizeUpdatedAt(updatedAt)
 }
@@ -36,16 +38,14 @@ func scanLinks(rows *sql.Rows) ([]domain.Link, error) {
 }
 
 func execTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	err := pghelpers.ExecTx(ctx, db, fn)
-	if err != nil {
-		return fmt.Errorf("exec transaction: %w", err)
+	if err := pghelpers.ExecTx(ctx, db, fn); err != nil {
+		return fmt.Errorf("exec tx: %w", err)
 	}
 	return nil
 }
 
 func ensureChatExists(ctx context.Context, tx *sql.Tx, chatID int64) error {
-	err := pghelpers.EnsureChatExists(ctx, tx, chatID)
-	if err != nil {
+	if err := pghelpers.EnsureChatExists(ctx, tx, chatID); err != nil {
 		return fmt.Errorf("ensure chat exists: %w", err)
 	}
 	return nil
@@ -108,8 +108,11 @@ func linkQuery(baseCondition string, args ...interface{}) (string, []interface{}
 	return query, args
 }
 
+func linkQueryPage(baseCondition string, limit, offset int, args ...interface{}) (string, []interface{}) {
+	return linkPagedQuery(baseCondition, limit, offset, args...)
+}
+
 func linkPagedQuery(baseCondition string, limit, offset int, args ...interface{}) (string, []interface{}) {
-	const offsetParamOffset = 2
 	query, queryArgs := linkQuery(baseCondition, args...)
 	limitPos := len(queryArgs) + 1
 	offsetPos := len(queryArgs) + offsetParamOffset

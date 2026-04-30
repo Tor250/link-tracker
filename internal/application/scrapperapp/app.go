@@ -79,7 +79,15 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize bot notifier: %w", notifierErr)
 	}
 
-	uc := application.NewLinkUseCase(linkRepo, chatRepo, ghClient, soClient, botNotifier)
+	uc := application.NewLinkUseCase(
+		linkRepo,
+		chatRepo,
+		ghClient,
+		soClient,
+		botNotifier,
+		application.WithCheckBatchSize(cfg.CheckBatchSize),
+		application.WithCheckWorkers(cfg.CheckWorkers),
+	)
 	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr)
 
 	grpcServer, grpcListener, grpcErr := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)

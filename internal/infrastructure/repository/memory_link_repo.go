@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"sort"
 
 	"link-tracker/internal/domain"
 	"sync"
@@ -74,28 +75,7 @@ func (r *InMemoryLinkRepo) Remove(_ context.Context, chatID int64, url string) e
 func (r *InMemoryLinkRepo) List(_ context.Context, chatID int64, tag *string) ([]domain.Link, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var result []domain.Link
-	for _, links := range r.links {
-		for _, l := range links {
-			if l.ChatID != chatID {
-				continue
-			}
-			if tag != nil {
-				hasTag := false
-				for _, t := range l.Tags {
-					if t == *tag {
-						hasTag = true
-						break
-					}
-				}
-				if !hasTag {
-					continue
-				}
-			}
-			result = append(result, cloneLink(l))
-		}
-	}
-	return result, nil
+	return filterLinks(r.links, chatID, tag, 0, 0), nil
 }
 
 func (r *InMemoryLinkRepo) FindByURL(_ context.Context, url string) ([]domain.Link, error) {
@@ -111,16 +91,16 @@ func (r *InMemoryLinkRepo) FindByURL(_ context.Context, url string) ([]domain.Li
 	return nil, errors.New("not found")
 }
 
+func (r *InMemoryLinkRepo) ListPage(_ context.Context, limit, offset int) ([]domain.Link, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return filterLinks(r.links, 0, nil, limit, offset), nil
+}
+
 func (r *InMemoryLinkRepo) ListAll(_ context.Context) ([]domain.Link, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var result []domain.Link
-	for _, links := range r.links {
-		for _, link := range links {
-			result = append(result, cloneLink(link))
-		}
-	}
-	return result, nil
+	return filterLinks(r.links, 0, nil, 0, 0), nil
 }
 
 func cloneLink(link domain.Link) domain.Link {
@@ -129,4 +109,44 @@ func cloneLink(link domain.Link) domain.Link {
 		cloned.Tags = append([]string(nil), link.Tags...)
 	}
 	return cloned
+}
+
+func filterLinks(source map[string][]domain.Link, chatID int64, tag *string, limit, offset int) []domain.Link {
+	flat := make([]domain.Link, 0)
+	for _, links := range source {
+		for _, l := range links {
+			if chatID != 0 && l.ChatID != chatID {
+				continue
+			}
+			if tag != nil {
+				hasTag := false
+				for _, t := range l.Tags {
+					if t == *tag {
+						hasTag = true
+						break
+					}
+				}
+				if !hasTag {
+					continue
+				}
+			}
+			flat = append(flat, cloneLink(l))
+		}
+	}
+
+	sort.SliceStable(flat, func(i, j int) bool {
+		if flat[i].URL == flat[j].URL {
+			return flat[i].ChatID < flat[j].ChatID
+		}
+		return flat[i].URL < flat[j].URL
+	})
+
+	if offset > len(flat) {
+		return nil
+	}
+	flat = flat[offset:]
+	if limit > 0 && limit < len(flat) {
+		flat = flat[:limit]
+	}
+	return append([]domain.Link(nil), flat...)
 }

@@ -107,6 +107,19 @@ func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domai
 	return r.fetchLinksPaged(ctx, queryBuilder, "list links")
 }
 
+func (r *LinkRepo) ListPage(ctx context.Context, limit, offset int) ([]domain.Link, error) {
+	queryBuilder := baseLinkSelect().Limit(uint64(limit)).Offset(uint64(offset))
+	query, args, err := queryBuilder.ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build list page query: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list page links: %w", err)
+	}
+	return scanLinks(rows)
+}
+
 func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
 	links, err := r.fetchLinksPaged(ctx, baseLinkSelect().Where(sq.Eq{"l.url": url}), "find links by url")
 	if err != nil {

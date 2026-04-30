@@ -7,6 +7,7 @@ type LinkRepository interface {
 	Update(ctx context.Context, link Link) error
 	Remove(ctx context.Context, chatID int64, url string) error
 	List(ctx context.Context, chatID int64, tag *string) ([]Link, error)
+	ListPage(ctx context.Context, limit, offset int) ([]Link, error)
 	FindByURL(ctx context.Context, url string) ([]Link, error)
 	ListAll(ctx context.Context) ([]Link, error)
 }

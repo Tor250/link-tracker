@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	sq "github.com/Masterminds/squirrel"
-
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/repository/postgres/pghelpers"
+
+	sq "github.com/Masterminds/squirrel"
 )
 
 var builder = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
@@ -40,16 +40,14 @@ func scanLinks(rows *sql.Rows) ([]domain.Link, error) {
 }
 
 func execTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	err := pghelpers.ExecTx(ctx, db, fn)
-	if err != nil {
-		return fmt.Errorf("exec transaction: %w", err)
+	if err := pghelpers.ExecTx(ctx, db, fn); err != nil {
+		return fmt.Errorf("exec tx: %w", err)
 	}
 	return nil
 }
 
 func ensureChatExists(ctx context.Context, tx *sql.Tx, chatID int64) error {
-	err := pghelpers.EnsureChatExists(ctx, tx, chatID)
-	if err != nil {
+	if err := pghelpers.EnsureChatExists(ctx, tx, chatID); err != nil {
 		return fmt.Errorf("ensure chat exists: %w", err)
 	}
 	return nil

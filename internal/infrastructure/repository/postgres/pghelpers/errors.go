@@ -1,3 +1,4 @@
+// Package pghelpers contains shared PostgreSQL repository helpers.
 package pghelpers
 
 import (

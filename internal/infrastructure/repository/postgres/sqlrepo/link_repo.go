@@ -98,6 +98,15 @@ func (r *LinkRepo) List(ctx context.Context, chatID int64, tag *string) ([]domai
 	return r.listWithCondition(ctx, "list links", baseCondition, args...)
 }
 
+func (r *LinkRepo) ListPage(ctx context.Context, limit, offset int) ([]domain.Link, error) {
+	query, args := linkQueryPage("TRUE", limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list page links: %w", err)
+	}
+	return scanLinks(rows)
+}
+
 func (r *LinkRepo) FindByURL(ctx context.Context, url string) ([]domain.Link, error) {
 	links, err := r.listWithCondition(ctx, "find links by url", `l.url = $1`, url)
 	if err != nil {

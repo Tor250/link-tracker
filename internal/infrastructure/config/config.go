@@ -44,6 +44,8 @@ const (
 	defaultCheckInterval    = time.Minute
 	defaultCheckBatchSize   = 100
 	defaultCheckWorkers     = 4
+	minCheckBatchSize       = 50
+	maxCheckBatchSize       = 500
 )
 
 // Load загружает конфигурацию для bot и требует Telegram-токен
@@ -83,7 +85,7 @@ func load(requireToken bool) (*Config, error) {
 	}
 
 	accessType := NormalizeAccessType(os.Getenv("ACCESS_TYPE"))
-	checkBatchSize := normalizePositiveInt(os.Getenv("SCRAPPER_BATCH_SIZE"), defaultCheckBatchSize)
+	checkBatchSize := normalizeBatchSize(os.Getenv("SCRAPPER_BATCH_SIZE"), defaultCheckBatchSize)
 	checkWorkers := normalizePositiveInt(os.Getenv("SCRAPPER_WORKERS"), defaultCheckWorkers)
 	checkInterval := normalizeDurationSeconds(os.Getenv("SCRAPPER_INTERVAL_SECONDS"), defaultCheckInterval)
 
@@ -142,6 +144,25 @@ func normalizePositiveInt(raw string, fallback int) int {
 	var parsed int
 	if _, err := fmt.Sscan(raw, &parsed); err != nil || parsed <= 0 {
 		return fallback
+	}
+	return parsed
+}
+
+func normalizeBatchSize(raw string, fallback int) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+
+	var parsed int
+	if _, err := fmt.Sscan(raw, &parsed); err != nil {
+		return fallback
+	}
+	if parsed < minCheckBatchSize {
+		return minCheckBatchSize
+	}
+	if parsed > maxCheckBatchSize {
+		return maxCheckBatchSize
 	}
 	return parsed
 }
