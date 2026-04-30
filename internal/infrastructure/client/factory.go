@@ -2,12 +2,20 @@ package client
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
+	"time"
 
 	"link-tracker/internal/application/handler"
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/config"
 )
+
+const defaultHTTPClientTimeout = 10 * time.Second
+
+func newHTTPClient() *http.Client {
+	return &http.Client{Timeout: defaultHTTPClientTimeout}
+}
 
 // NewScrapperClient создаёт клиент для общения со Scrapper через выбранный транспорт.
 func NewScrapperClient(cfg *config.Config) (handler.ScrapperClient, func() error, error) {
@@ -39,4 +47,16 @@ func NewBotNotifier(cfg *config.Config) (domain.BotNotifier, func() error, error
 		httpClient := NewBotClient(cfg.BotURL, nil)
 		return httpClient, func() error { return nil }, nil
 	}
+}
+
+// NewScrapperDataClients создаёт клиентов GitHub и StackOverflow на основе конфигурации.
+func NewScrapperDataClients(cfg *config.Config) (domain.GitHubClient, domain.StackOverflowClient) {
+	ghClient := NewGitHubClient(nil)
+	ghClient.SetBaseURL(cfg.GitHubBaseURL)
+	ghClient.SetToken(cfg.GitHubToken)
+
+	soClient := NewStackOverflowClient(nil)
+	soClient.SetBaseURL(cfg.StackOverflowBaseURL)
+
+	return ghClient, soClient
 }

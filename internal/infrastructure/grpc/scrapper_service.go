@@ -27,21 +27,21 @@ func NewScrapperService(links domain.LinkRepository, chats domain.ChatRepository
 	return &ScrapperService{links: links, chats: chats}
 }
 
-func (s *ScrapperService) RegisterChat(_ context.Context, req *pb.RegisterChatRequest) (*pb.Empty, error) {
+func (s *ScrapperService) RegisterChat(ctx context.Context, req *pb.RegisterChatRequest) (*pb.Empty, error) {
 	if req.GetChatId() <= 0 {
 		return nil, invalidArgument("chat_id must be positive")
 	}
-	if err := s.chats.Add(req.GetChatId()); err != nil {
+	if err := s.chats.Add(ctx, req.GetChatId()); err != nil {
 		return nil, internalError("add chat", err)
 	}
 	return &pb.Empty{}, nil
 }
 
-func (s *ScrapperService) UnregisterChat(_ context.Context, req *pb.UnregisterChatRequest) (*pb.Empty, error) {
+func (s *ScrapperService) UnregisterChat(ctx context.Context, req *pb.UnregisterChatRequest) (*pb.Empty, error) {
 	if req.GetChatId() <= 0 {
 		return nil, invalidArgument("chat_id must be positive")
 	}
-	if err := s.chats.Remove(req.GetChatId()); err != nil {
+	if err := s.chats.Remove(ctx, req.GetChatId()); err != nil {
 		return nil, notFound("remove chat", err)
 	}
 	return &pb.Empty{}, nil
@@ -60,22 +60,12 @@ func (s *ScrapperService) AddLink(ctx context.Context, req *pb.AddLinkRequest) (
 		return nil, invalidArgument("invalid link format")
 	}
 
-	exists, existsErr := s.chats.Exists(chatID)
+	exists, existsErr := s.chats.Exists(ctx, chatID)
 	if existsErr != nil {
 		return nil, internalError("check chat", existsErr)
 	}
 	if !exists {
 		return nil, notFound("chat", errChatNotRegistered)
-	}
-
-	existingLinks, listErr := s.links.List(ctx, chatID, nil)
-	if listErr != nil {
-		return nil, internalError("check duplicates", listErr)
-	}
-	for _, existing := range existingLinks {
-		if existing.URL == link {
-			return nil, alreadyExists("link", domain.ErrLinkAlreadyTracked)
-		}
 	}
 
 	if err := s.links.Add(ctx, domain.Link{
@@ -84,6 +74,9 @@ func (s *ScrapperService) AddLink(ctx context.Context, req *pb.AddLinkRequest) (
 		ChatID:    chatID,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
+		if errors.Is(err, domain.ErrLinkAlreadyTracked) {
+			return nil, alreadyExists("link", err)
+		}
 		return nil, internalError("add link", err)
 	}
 
@@ -100,7 +93,7 @@ func (s *ScrapperService) RemoveLink(ctx context.Context, req *pb.RemoveLinkRequ
 		return nil, invalidArgument("link is required")
 	}
 
-	exists, existsErr := s.chats.Exists(chatID)
+	exists, existsErr := s.chats.Exists(ctx, chatID)
 	if existsErr != nil {
 		return nil, internalError("check chat", existsErr)
 	}

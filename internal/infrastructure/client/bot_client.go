@@ -16,7 +16,7 @@ type BotClient struct {
 
 func NewBotClient(baseURL string, httpClient *http.Client) *BotClient {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultHTTPClientTimeout}
+		httpClient = newHTTPClient()
 	}
 	return &BotClient{
 		httpClient: httpClient,

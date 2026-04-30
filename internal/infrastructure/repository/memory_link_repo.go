@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+
 	"link-tracker/internal/domain"
 	"sync"
 )
@@ -24,11 +25,7 @@ func (r *InMemoryLinkRepo) Add(_ context.Context, link domain.Link) error {
 	storedLink := cloneLink(link)
 	for i := range r.links[link.URL] {
 		if r.links[link.URL][i].ChatID == link.ChatID {
-			r.links[link.URL][i].Tags = storedLink.Tags
-			if !storedLink.UpdatedAt.IsZero() {
-				r.links[link.URL][i].UpdatedAt = storedLink.UpdatedAt
-			}
-			return nil
+			return domain.ErrLinkAlreadyTracked
 		}
 	}
 	r.links[link.URL] = append(r.links[link.URL], storedLink)

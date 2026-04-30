@@ -21,11 +21,11 @@ type Server struct {
 	mux    *http.ServeMux
 }
 
-func NewServer(sender TelegramSender) *Server {
+func NewServer(sender TelegramSender, addr string) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
 		sender: sender,
-		srv:    &http.Server{Addr: ":8081", Handler: mux},
+		srv:    &http.Server{Addr: addr, Handler: mux},
 		mux:    mux,
 	}
 	mux.HandleFunc("/updates", s.HandleUpdates)
@@ -57,15 +57,7 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 				slog.Any("error", err))
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-}
-
-func writeJSONError(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,4 +77,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("shutdown server: %w", err)
 	}
 	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
 }

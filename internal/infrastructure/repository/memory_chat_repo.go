@@ -1,11 +1,11 @@
 package repository
 
 import (
-	"errors"
+	"context"
 	"sync"
-)
 
-var ErrChatNotFound = errors.New("chat not found")
+	"link-tracker/internal/domain"
+)
 
 type InMemoryChatRepo struct {
 	mu    sync.RWMutex
@@ -18,24 +18,24 @@ func NewInMemoryChatRepo() *InMemoryChatRepo {
 	}
 }
 
-func (r *InMemoryChatRepo) Add(chatID int64) error {
+func (r *InMemoryChatRepo) Add(_ context.Context, chatID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.chats[chatID] = true
 	return nil
 }
 
-func (r *InMemoryChatRepo) Remove(chatID int64) error {
+func (r *InMemoryChatRepo) Remove(_ context.Context, chatID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.chats[chatID] {
-		return ErrChatNotFound
+		return domain.ErrChatNotFound
 	}
 	delete(r.chats, chatID)
 	return nil
 }
 
-func (r *InMemoryChatRepo) Exists(chatID int64) (bool, error) {
+func (r *InMemoryChatRepo) Exists(_ context.Context, chatID int64) (bool, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.chats[chatID], nil

@@ -37,26 +37,22 @@ test:
 integration_test:
   image: docker
   stage: test
+  timeout: 20m
   variables:
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_TLS_VERIFY: 1
-    DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
   tags:
     - dind
   services:
     - name: docker:dind
       alias: docker
-  before_script:
-    - echo "$CI_JOB_TOKEN" | docker login gitlab.education.tbank.ru:443 -u gitlab-ci-token --password-stdin
   script:
     - apk add --no-cache go gcc musl-dev
-    - docker build -t link-tracker-scrapper:latest -f Dockerfile .
-    - go test -tags=integration -v -count=1 ./integration/...
-  only:
-    - merge_requests
-    - main
-    - master
+    - go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres ./integration/...
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"
+    - when: never
 
 build:
   stage: build

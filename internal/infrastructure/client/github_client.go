@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-const defaultHTTPClientTimeout = 10 * time.Second
-
 type GitHubClient struct {
 	httpClient *http.Client
 	baseURL    string
@@ -23,7 +21,7 @@ type gitHubRepoResponse struct {
 
 func NewGitHubClient(httpClient *http.Client) *GitHubClient {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultHTTPClientTimeout}
+		httpClient = newHTTPClient()
 	}
 	return &GitHubClient{
 		httpClient: httpClient,

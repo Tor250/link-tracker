@@ -44,11 +44,17 @@ func (c *ScrapperGRPCClient) Close() error {
 }
 
 func (c *ScrapperGRPCClient) RegisterChat(ctx context.Context, chatID int64) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	_, err := c.client.RegisterChat(ctx, &pb.RegisterChatRequest{ChatId: chatID})
 	if err != nil {
+		if status.Code(err) == codes.AlreadyExists {
+			return nil
+		}
 		return fmt.Errorf("register chat: %w", err)
 	}
 	return nil

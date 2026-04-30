@@ -32,7 +32,7 @@ func (h *Handler) HandleUserInput(ctx context.Context, chatID int64, text string
 	case StateWaitingLink:
 		return h.handleWaitingLink(chatID, text)
 	case StateWaitingTags:
-		if command == "/skip" {
+		if text == "/skip" {
 			return h.handleWaitingTags(ctx, chatID, text)
 		}
 		if strings.HasPrefix(command, "/") {

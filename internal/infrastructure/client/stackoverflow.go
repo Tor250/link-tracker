@@ -23,7 +23,7 @@ type stackOverflowResponse struct {
 
 func NewStackOverflowClient(httpClient *http.Client) *StackOverflowClient {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultHTTPClientTimeout}
+		httpClient = newHTTPClient()
 	}
 	return &StackOverflowClient{
 		httpClient: httpClient,
