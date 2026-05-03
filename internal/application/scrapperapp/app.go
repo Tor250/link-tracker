@@ -49,6 +49,8 @@ type App struct {
 	grpcListener     net.Listener
 	scheduler        gocron.Scheduler
 	outboxDispatcher *kafkainfra.OutboxDispatcher
+	valkeyClient     *client.ValkeyClient
+	closeValkey      func() error
 }
 
 func New(cfg *config.Config) (_ *App, err error) {
@@ -82,6 +84,12 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, notifierErr
 	}
 
+	valkeyClient, closeValkey, valkeyErr := client.NewValkeyClientFactory(cfg)
+	if valkeyErr != nil {
+		_ = closeBotNotifier()
+		return nil, fmt.Errorf("initialize valkey client: %w", valkeyErr)
+	}
+
 	uc := application.NewLinkUseCase(
 		linkRepo,
 		chatRepo,
@@ -90,18 +98,21 @@ func New(cfg *config.Config) (_ *App, err error) {
 		botNotifier,
 		application.WithCheckBatchSize(cfg.CheckBatchSize),
 		application.WithCheckWorkers(cfg.CheckWorkers),
+		application.WithCache(valkeyClient),
 	)
 	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr)
 
 	grpcServer, grpcListener, grpcErr := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)
 	if grpcErr != nil {
 		_ = closeBotNotifier()
+		_ = closeValkey()
 		return nil, fmt.Errorf("start scrapper grpc server: %w", grpcErr)
 	}
 
 	scheduler, schedulerErr := startScrapperScheduler(uc, cfg.CheckInterval)
 	if schedulerErr != nil {
 		_ = closeBotNotifier()
+		_ = closeValkey()
 		return nil, schedulerErr
 	}
 
@@ -118,6 +129,8 @@ func New(cfg *config.Config) (_ *App, err error) {
 		grpcListener:     grpcListener,
 		scheduler:        scheduler,
 		outboxDispatcher: outboxDispatcher,
+		valkeyClient:     valkeyClient,
+		closeValkey:      closeValkey,
 	}, nil
 }
 
@@ -188,6 +201,11 @@ func (a *App) Close() {
 	if a.closeBotNotifier != nil {
 		if closeErr := a.closeBotNotifier(); closeErr != nil {
 			slog.Warn("Failed to close bot notifier", slog.Any("error", closeErr))
+		}
+	}
+	if a.closeValkey != nil {
+		if closeErr := a.closeValkey(); closeErr != nil {
+			slog.Warn("Failed to close valkey client", slog.Any("error", closeErr))
 		}
 	}
 	if a.db != nil {

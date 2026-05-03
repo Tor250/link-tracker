@@ -140,6 +140,84 @@ services:
     volumes:
       - ./scripts/create-kafka-topics.sh:/scripts/create-kafka-topics.sh:ro
     entrypoint: ["/bin/bash", "/scripts/create-kafka-topics.sh"]
+  valkey-1:
+    image: valkey/valkey:7.2
+    container_name: link-tracker-valkey-1
+    command:
+      - "valkey-server"
+      - "--cluster-enabled"
+      - "yes"
+      - "--cluster-config-file"
+      - "nodes.conf"
+      - "--cluster-node-timeout"
+      - "5000"
+      - "--appendonly"
+      - "yes"
+    ports:
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  valkey-2:
+    image: valkey/valkey:7.2
+    container_name: link-tracker-valkey-2
+    command:
+      - "valkey-server"
+      - "--cluster-enabled"
+      - "yes"
+      - "--cluster-config-file"
+      - "nodes.conf"
+      - "--cluster-node-timeout"
+      - "5000"
+      - "--appendonly"
+      - "yes"
+    ports:
+      - "6382:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  valkey-3:
+    image: valkey/valkey:7.2
+    container_name: link-tracker-valkey-3
+    command:
+      - "valkey-server"
+      - "--cluster-enabled"
+      - "yes"
+      - "--cluster-config-file"
+      - "nodes.conf"
+      - "--cluster-node-timeout"
+      - "5000"
+      - "--appendonly"
+      - "yes"
+    ports:
+      - "6383:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  valkey-init:
+    image: valkey/valkey:7.2
+    container_name: link-tracker-valkey-init
+    depends_on:
+      valkey-1:
+        condition: service_healthy
+      valkey-2:
+        condition: service_healthy
+      valkey-3:
+        condition: service_healthy
+    command: >
+      sh -c "
+        echo 'yes' | valkey-cli --cluster create \
+          valkey-1:6379 \
+          valkey-2:6379 \
+          valkey-3:6379 \
+          --cluster-replicas 0
+      "
 
 volumes:
   postgres_data:

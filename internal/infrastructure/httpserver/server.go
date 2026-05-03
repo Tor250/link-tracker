@@ -32,6 +32,11 @@ func NewServer(sender TelegramSender, addr string) *Server {
 	return s
 }
 
+const (
+	statusField = "status"
+	statusOk    = "ok"
+)
+
 func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -57,7 +62,7 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 				slog.Any("error", err))
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOk})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

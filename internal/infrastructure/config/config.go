@@ -42,9 +42,14 @@ type Config struct {
 	OutboxEnabled      bool
 	OutboxPollInterval time.Duration
 	OutboxBatchSize    int
+
+	ValkeyAddrs   []string
+	ValkeyTTL     time.Duration
+	ValkeyEnabled bool
 }
 
 const (
+	defaultLogLevel         = "info"
 	defaultDatabaseURL      = "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable"
 	defaultBotHTTPAddr      = ":8081"
 	defaultBotGRPCAddr      = ":8091"
@@ -70,6 +75,9 @@ const (
 	defaultOutboxEnabled    = true
 	defaultOutboxPoll       = 2 * time.Second
 	defaultOutboxBatchSize  = 100
+	defaultValkeyAddrs      = "localhost:6381,localhost:6382,localhost:6383"
+	defaultValkeyTTL        = 5 * time.Minute
+	defaultValkeyEnabled    = true
 )
 
 // Load загружает конфигурацию для bot и требует Telegram-токен
@@ -95,12 +103,12 @@ func load(requireToken bool) (*Config, error) {
 
 	level := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL")))
 	if level == "" {
-		level = "info"
+		level = defaultLogLevel
 	}
 
-	validLevels := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
+	validLevels := map[string]bool{"debug": true, defaultLogLevel: true, "warn": true, "error": true}
 	if !validLevels[level] {
-		level = "info"
+		level = defaultLogLevel
 	}
 
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -115,6 +123,8 @@ func load(requireToken bool) (*Config, error) {
 	kafkaBackoff := normalizeDurationSeconds(os.Getenv("KAFKA_RETRY_BACKOFF_SECONDS"), defaultKafkaBackoff)
 	outboxPoll := normalizeDurationSeconds(os.Getenv("OUTBOX_POLL_INTERVAL_SECONDS"), defaultOutboxPoll)
 	outboxEnabled := normalizeBool(os.Getenv("OUTBOX_ENABLED"), defaultOutboxEnabled)
+	valkeyTTL := normalizeDurationSeconds(os.Getenv("VALKEY_TTL_SECONDS"), defaultValkeyTTL)
+	valkeyEnabled := normalizeBool(os.Getenv("VALKEY_ENABLED"), defaultValkeyEnabled)
 
 	return &Config{
 		TelegramToken:          token,
@@ -146,6 +156,9 @@ func load(requireToken bool) (*Config, error) {
 		OutboxEnabled:          outboxEnabled,
 		OutboxPollInterval:     outboxPoll,
 		OutboxBatchSize:        normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
+		ValkeyAddrs:            normalizeBrokers(envOrDefault("VALKEY_ADDRS", defaultValkeyAddrs)),
+		ValkeyTTL:              valkeyTTL,
+		ValkeyEnabled:          valkeyEnabled,
 	}, nil
 }
 

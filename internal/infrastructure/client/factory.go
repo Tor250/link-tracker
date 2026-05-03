@@ -67,3 +67,15 @@ func NewScrapperDataClients(cfg *config.Config) (domain.GitHubClient, domain.Sta
 
 	return ghClient, soClient
 }
+
+// NewValkeyClientFactory создаёт клиент для Valkey кластера.
+func NewValkeyClientFactory(cfg *config.Config) (*ValkeyClient, func() error, error) {
+	if !cfg.ValkeyEnabled {
+		return nil, func() error { return nil }, nil
+	}
+	client, err := NewValkeyClient(cfg.ValkeyAddrs, cfg.ValkeyTTL)
+	if err != nil {
+		return nil, func() error { return nil }, fmt.Errorf("initialize valkey client: %w", err)
+	}
+	return client, client.Close, nil
+}

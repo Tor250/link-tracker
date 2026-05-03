@@ -21,6 +21,7 @@ type mockScrapperAPI struct {
 	addFn        func(context.Context, int64, string, []string) (domain.Link, error)
 	removeFn     func(context.Context, int64, string) error
 	listFn       func(context.Context, int64, *string) ([]domain.Link, error)
+	listAllFn    func(context.Context, int64) ([]domain.Link, error)
 }
 
 func (m *mockScrapperAPI) RegisterChat(ctx context.Context, chatID int64) error {
@@ -50,6 +51,12 @@ func (m *mockScrapperAPI) RemoveLink(ctx context.Context, chatID int64, linkURL 
 func (m *mockScrapperAPI) ListLinks(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
 	if m.listFn != nil {
 		return m.listFn(ctx, chatID, tag)
+	}
+	return nil, nil
+}
+func (m *mockScrapperAPI) ListAllLinks(ctx context.Context, chatID int64) ([]domain.Link, error) {
+	if m.listAllFn != nil {
+		return m.listAllFn(ctx, chatID)
 	}
 	return nil, nil
 }

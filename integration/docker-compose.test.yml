@@ -1,5 +1,15 @@
 version: '3.8'
 services:
+  valkey:
+    image: valkey/valkey:7.2
+    ports:
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   scrapper:
     build:
       context: ..

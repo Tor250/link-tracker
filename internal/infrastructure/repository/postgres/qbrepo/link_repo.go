@@ -16,7 +16,10 @@ type LinkRepo struct {
 	db *sql.DB
 }
 
-const linkPageSize uint64 = 200
+const (
+	linkPageSize                   uint64 = 200
+	deleteLinkTagsByChatAndLinkSQL        = `DELETE FROM link_tags WHERE chat_id = $1 AND link_id = $2`
+)
 
 func NewLinkRepo(db *sql.DB) *LinkRepo {
 	return &LinkRepo{db: db}
@@ -188,7 +191,7 @@ func (r *LinkRepo) updateInTx(ctx context.Context, tx *sql.Tx, link domain.Link)
 		return fmt.Errorf("touch link: %w", execErr)
 	}
 
-	subQuery, subArgs, subBuildErr := builder.Update("subscriptions").Set("updated_at", updatedAt).Where(sq.Eq{"chat_id": link.ChatID, "link_id": linkID}).ToSql()
+	subQuery, subArgs, subBuildErr := builder.Update("subscriptions").Set("updated_at", updatedAt).Where(sq.Eq{chatIDColumn: link.ChatID, linkIDColumn: linkID}).ToSql()
 	if subBuildErr != nil {
 		return fmt.Errorf("build subscription touch: %w", subBuildErr)
 	}
@@ -213,7 +216,7 @@ func (r *LinkRepo) insertOutboxInTx(ctx context.Context, tx *sql.Tx, update doma
 }
 
 func (r *LinkRepo) upsertSubscription(ctx context.Context, tx *sql.Tx, chatID, linkID int64, updatedAt time.Time) error {
-	query, args, buildErr := builder.Insert("subscriptions").Columns("chat_id", "link_id", "updated_at").Values(chatID, linkID, updatedAt).
+	query, args, buildErr := builder.Insert("subscriptions").Columns(chatIDColumn, linkIDColumn, "updated_at").Values(chatID, linkID, updatedAt).
 		Suffix("ON CONFLICT (chat_id, link_id) DO UPDATE SET updated_at = EXCLUDED.updated_at").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build subscription upsert: %w", buildErr)
@@ -225,12 +228,12 @@ func (r *LinkRepo) upsertSubscription(ctx context.Context, tx *sql.Tx, chatID, l
 }
 
 func (r *LinkRepo) replaceLinkTags(ctx context.Context, tx *sql.Tx, chatID, linkID int64, tags []string) error {
-	if _, execErr := tx.ExecContext(ctx, `DELETE FROM link_tags WHERE chat_id = $1 AND link_id = $2`, chatID, linkID); execErr != nil {
+	if _, execErr := tx.ExecContext(ctx, deleteLinkTagsByChatAndLinkSQL, chatID, linkID); execErr != nil {
 		return fmt.Errorf("clear link tags: %w", execErr)
 	}
 
 	for _, tag := range normalizeTags(tags) {
-		query, args, buildErr := builder.Insert("link_tags").Columns("chat_id", "link_id", "tag").Values(chatID, linkID, tag).Suffix("ON CONFLICT DO NOTHING").ToSql()
+		query, args, buildErr := builder.Insert("link_tags").Columns(chatIDColumn, linkIDColumn, "tag").Values(chatID, linkID, tag).Suffix("ON CONFLICT DO NOTHING").ToSql()
 		if buildErr != nil {
 			return fmt.Errorf("build tag insert: %w", buildErr)
 		}
@@ -242,7 +245,7 @@ func (r *LinkRepo) replaceLinkTags(ctx context.Context, tx *sql.Tx, chatID, link
 }
 
 func (r *LinkRepo) removeSubscription(ctx context.Context, tx *sql.Tx, chatID, linkID int64) error {
-	query, args, buildErr := builder.Delete("subscriptions").Where(sq.Eq{"chat_id": chatID, "link_id": linkID}).ToSql()
+	query, args, buildErr := builder.Delete("subscriptions").Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID}).ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build subscription delete: %w", buildErr)
 	}
@@ -261,7 +264,7 @@ func (r *LinkRepo) removeSubscription(ctx context.Context, tx *sql.Tx, chatID, l
 }
 
 func (r *LinkRepo) removeLinkTags(ctx context.Context, tx *sql.Tx, chatID, linkID int64) error {
-	if _, execErr := tx.ExecContext(ctx, `DELETE FROM link_tags WHERE chat_id = $1 AND link_id = $2`, chatID, linkID); execErr != nil {
+	if _, execErr := tx.ExecContext(ctx, deleteLinkTagsByChatAndLinkSQL, chatID, linkID); execErr != nil {
 		return fmt.Errorf("remove link tags: %w", execErr)
 	}
 	return nil

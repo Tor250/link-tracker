@@ -19,7 +19,7 @@ func NewUserRepo(db *sql.DB) *UserRepo {
 }
 
 func (r *UserRepo) Upsert(ctx context.Context, user *domain.User) error {
-	query, args, buildErr := builder.Insert("users").Columns("chat_id", "username", "updated_at").Values(user.ID, user.Username, time.Now().UTC()).
+	query, args, buildErr := builder.Insert("users").Columns(chatIDColumn, "username", "updated_at").Values(user.ID, user.Username, time.Now().UTC()).
 		Suffix("ON CONFLICT (chat_id) DO UPDATE SET username = CASE WHEN EXCLUDED.username = '' THEN users.username ELSE EXCLUDED.username END, updated_at = NOW()").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build user upsert: %w", buildErr)
@@ -32,7 +32,7 @@ func (r *UserRepo) Upsert(ctx context.Context, user *domain.User) error {
 }
 
 func (r *UserRepo) Get(ctx context.Context, id int64) (*domain.User, error) {
-	query, args, buildErr := builder.Select("chat_id", "username").From("users").Where(map[string]interface{}{"chat_id": id}).ToSql()
+	query, args, buildErr := builder.Select(chatIDColumn, "username").From("users").Where(map[string]interface{}{chatIDColumn: id}).ToSql()
 	if buildErr != nil {
 		return nil, fmt.Errorf("build user lookup: %w", buildErr)
 	}

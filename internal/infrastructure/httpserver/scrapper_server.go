@@ -21,6 +21,7 @@ type ScrapperAPI interface {
 	AddLink(ctx context.Context, chatID int64, linkURL string, tags []string) (domain.Link, error)
 	RemoveLink(ctx context.Context, chatID int64, linkURL string) error
 	ListLinks(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error)
+	ListAllLinks(ctx context.Context, chatID int64) ([]domain.Link, error)
 }
 
 type ScrapperServer struct {
@@ -41,6 +42,7 @@ func NewScrapperServer(api ScrapperAPI, addr string) *ScrapperServer {
 	router.Post("/links", s.HandleAddLink)
 	router.Delete("/links", s.HandleRemoveLink)
 	router.Get("/links", s.HandleListLinks)
+	router.Get("/list", s.HandleListAllLinks)
 	return s
 }
 
@@ -130,7 +132,7 @@ func (s *ScrapperServer) HandleRemoveLink(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOk})
 }
 
 func (s *ScrapperServer) HandleListLinks(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +150,31 @@ func (s *ScrapperServer) HandleListLinks(w http.ResponseWriter, r *http.Request)
 	links, listErr := s.api.ListLinks(r.Context(), chatID, tag)
 	if listErr != nil {
 		writeScrapperError(w, listErr, "list links")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, links)
+}
+
+func (s *ScrapperServer) HandleListAllLinks(w http.ResponseWriter, r *http.Request) {
+	chatIDStr := r.Header.Get("Tg-Chat-Id")
+	if chatIDStr == "" {
+		chatIDStr = r.URL.Query().Get("chatId")
+	}
+	if chatIDStr == "" {
+		writeJSONError(w, http.StatusBadRequest, "Tg-Chat-Id header is required")
+		return
+	}
+
+	chatID, err := strconv.ParseInt(chatIDStr, 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid Tg-Chat-Id header")
+		return
+	}
+
+	links, listErr := s.api.ListAllLinks(r.Context(), chatID)
+	if listErr != nil {
+		writeScrapperError(w, listErr, "list all links")
 		return
 	}
 

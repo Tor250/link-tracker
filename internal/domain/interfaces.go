@@ -24,3 +24,9 @@ type DeferredBotNotifier interface {
 	BotNotifier
 	Deferred() bool
 }
+
+type CacheClient interface {
+	Set(ctx context.Context, key string, value interface{}) error
+	Get(ctx context.Context, key string, dest interface{}) error
+	Delete(ctx context.Context, key string) error
+}

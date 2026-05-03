@@ -52,6 +52,14 @@ test-integration:
 test-kafka-e2e:
 	@go test -tags=integration -v -count=1 ./integration -run TestScrapperToKafkaToBot_Integration
 
+.PHONY: test-valkey-e2e
+test-valkey-e2e:
+	@go test -tags=integration -v -count=1 ./integration -run TestValkeyCache_E2E
+
+.PHONY: load-test
+load-test:
+	@go run ./tests/loadtest/main.go -addr=http://localhost:8080 -duration=5m -threads=8
+
 .PHONY: infra-up
 infra-up:
-	@docker compose up -d postgres zookeeper kafka-1 kafka-2 kafka-3 schema-registry kafka-ui topic-init
+	@docker compose up -d postgres zookeeper kafka-1 kafka-2 kafka-3 schema-registry kafka-ui topic-init valkey-1 valkey-2 valkey-3 valkey-init

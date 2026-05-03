@@ -19,6 +19,7 @@ type LinkUseCase struct {
 	gh    domain.GitHubClient
 	so    domain.StackOverflowClient
 	bot   domain.BotNotifier
+	cache domain.CacheClient
 
 	checkBatchSize int
 	checkWorkers   int
@@ -41,6 +42,12 @@ func WithCheckWorkers(workers int) LinkUseCaseOption {
 		if workers > 0 {
 			uc.checkWorkers = workers
 		}
+	}
+}
+
+func WithCache(cache domain.CacheClient) LinkUseCaseOption {
+	return func(uc *LinkUseCase) {
+		uc.cache = cache
 	}
 }
 
@@ -110,6 +117,9 @@ func (uc *LinkUseCase) AddLink(ctx context.Context, chatID int64, linkURL string
 		}
 		return domain.Link{}, fmt.Errorf("add link: %w", addErr)
 	}
+
+	uc.InvalidateChatCache(ctx, chatID)
+
 	return link, nil
 }
 
@@ -133,6 +143,9 @@ func (uc *LinkUseCase) RemoveLink(ctx context.Context, chatID int64, linkURL str
 	if removeErr := uc.links.Remove(ctx, chatID, normalizedURL); removeErr != nil {
 		return fmt.Errorf("remove link: %w", removeErr)
 	}
+
+	uc.InvalidateChatCache(ctx, chatID)
+
 	return nil
 }
 
@@ -142,6 +155,40 @@ func (uc *LinkUseCase) ListLinks(ctx context.Context, chatID int64, tag *string)
 		return nil, fmt.Errorf("list links: %w", err)
 	}
 	return links, nil
+}
+
+func (uc *LinkUseCase) ListAllLinks(ctx context.Context, chatID int64) ([]domain.Link, error) {
+	cacheKey := fmt.Sprintf("list:chat:%d", chatID)
+
+	if uc.cache != nil {
+		var links []domain.Link
+		if err := uc.cache.Get(ctx, cacheKey, &links); err == nil {
+			return links, nil
+		}
+	}
+
+	links, err := uc.links.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list all links: %w", err)
+	}
+
+	if uc.cache != nil {
+		if cacheErr := uc.cache.Set(ctx, cacheKey, links); cacheErr != nil {
+			slog.Warn("Failed to cache links for chat", slog.Int64("chat_id", chatID), slog.Any("error", cacheErr))
+		}
+	}
+
+	return links, nil
+}
+
+func (uc *LinkUseCase) InvalidateChatCache(ctx context.Context, chatID int64) {
+	if uc.cache == nil {
+		return
+	}
+	cacheKey := fmt.Sprintf("list:chat:%d", chatID)
+	if cacheErr := uc.cache.Delete(ctx, cacheKey); cacheErr != nil {
+		slog.Warn("Failed to invalidate cache for chat", slog.Int64("chat_id", chatID), slog.Any("error", cacheErr))
+	}
 }
 
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
