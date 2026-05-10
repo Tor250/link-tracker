@@ -14,15 +14,15 @@ import (
 const pageArgumentCount = 2
 
 func normalizeUpdatedAt(updatedAt time.Time) time.Time {
-	return shared.NormalizeUpdatedAt(updatedAt)
+	return pghelpers.NormalizeUpdatedAt(updatedAt)
 }
 
 func normalizeTags(tags []string) []string {
-	return shared.NormalizeTags(tags)
+	return pghelpers.NormalizeTags(tags)
 }
 
 func normalizeTag(tag string) (string, error) {
-	normalized, err := shared.NormalizeTag(tag)
+	normalized, err := pghelpers.NormalizeTag(tag)
 	if err != nil {
 		return "", fmt.Errorf("normalize tag: %w", err)
 	}
@@ -30,7 +30,7 @@ func normalizeTag(tag string) (string, error) {
 }
 
 func scanLinks(rows *sql.Rows) ([]domain.Link, error) {
-	links, err := shared.ScanLinks(rows)
+	links, err := pghelpers.ScanLinks(rows)
 	if err != nil {
 		return nil, fmt.Errorf("scan links: %w", err)
 	}
@@ -38,14 +38,14 @@ func scanLinks(rows *sql.Rows) ([]domain.Link, error) {
 }
 
 func execTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	if err := shared.ExecTx(ctx, db, fn); err != nil {
+	if err := pghelpers.ExecTx(ctx, db, fn); err != nil {
 		return fmt.Errorf("exec transaction: %w", err)
 	}
 	return nil
 }
 
 func ensureChatExists(ctx context.Context, tx *sql.Tx, chatID int64) error {
-	if err := shared.EnsureChatExists(ctx, tx, chatID); err != nil {
+	if err := pghelpers.EnsureChatExists(ctx, tx, chatID); err != nil {
 		return fmt.Errorf("ensure chat exists: %w", err)
 	}
 	return nil
