@@ -1,6 +1,6 @@
 package sqlrepo
 
-import "link-tracker/internal/infrastructure/repository/postgres/shared"
+import "link-tracker/internal/infrastructure/repository/postgres/pghelpers"
 
 var (
 	ErrUserNotFound      = pghelpers.ErrUserNotFound
