@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/repository/postgres/shared"
+	"link-tracker/internal/infrastructure/repository/postgres/pghelpers"
 )
 
 const pageArgumentCount = 2
