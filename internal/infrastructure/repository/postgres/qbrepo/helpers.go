@@ -10,7 +10,7 @@ import (
 	sq "github.com/Masterminds/squirrel"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/repository/postgres/shared"
+	"link-tracker/internal/infrastructure/repository/postgres/pghelpers"
 )
 
 var builder = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
