@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
 type ValkeyClient struct {
-	client *redis.ClusterClient
-	ttl    time.Duration
+	client     *redis.ClusterClient
+	ttl        time.Duration
+	localCache sync.Map
 }
 
 func NewValkeyClient(addrs []string, ttl time.Duration) (*ValkeyClient, error) {
@@ -40,6 +42,12 @@ func (v *ValkeyClient) Set(ctx context.Context, key string, value interface{}) e
 }
 
 func (v *ValkeyClient) Get(ctx context.Context, key string, dest interface{}) error {
+	if val, ok := v.localCache.Load(key); ok {
+		rawData, _ := val.([]byte)
+		if unmarshalErr := json.Unmarshal(rawData, dest); unmarshalErr == nil {
+			return nil
+		}
+	}
 	data, err := v.client.Get(ctx, key).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
@@ -47,6 +55,7 @@ func (v *ValkeyClient) Get(ctx context.Context, key string, dest interface{}) er
 		}
 		return fmt.Errorf("failed to get value: %w", err)
 	}
+	v.localCache.Store(key, []byte(data))
 	if unmarshalErr := json.Unmarshal([]byte(data), dest); unmarshalErr != nil {
 		return fmt.Errorf("failed to unmarshal value: %w", unmarshalErr)
 	}
@@ -57,6 +66,17 @@ func (v *ValkeyClient) Delete(ctx context.Context, key string) error {
 	if err := v.client.Del(ctx, key).Err(); err != nil {
 		return fmt.Errorf("failed to delete value: %w", err)
 	}
+	return nil
+}
+
+func (v *ValkeyClient) EnableClientCaching(ctx context.Context) error {
+	pubsub := v.client.Subscribe(ctx, "__redis_cache__")
+	go func() {
+		ch := pubsub.Channel()
+		for msg := range ch {
+			v.localCache.Delete(msg.Payload)
+		}
+	}()
 	return nil
 }
 

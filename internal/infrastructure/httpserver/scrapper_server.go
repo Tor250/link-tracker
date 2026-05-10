@@ -22,6 +22,8 @@ type ScrapperAPI interface {
 	RemoveLink(ctx context.Context, chatID int64, linkURL string) error
 	ListLinks(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error)
 	ListAllLinks(ctx context.Context, chatID int64) ([]domain.Link, error)
+	GetWithCache(ctx context.Context, cacheKey string, result interface{}) error
+	Set(ctx context.Context, cacheKey string, result interface{}) error
 }
 
 type ScrapperServer struct {
@@ -172,12 +174,20 @@ func (s *ScrapperServer) HandleListAllLinks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	var cachedLinks []domain.Link
+	cacheKey := fmt.Sprintf("list:chat:%d", chatID)
+	if cacheErr := s.api.GetWithCache(r.Context(), cacheKey, &cachedLinks); cacheErr == nil {
+		writeJSON(w, http.StatusOK, cachedLinks)
+		return
+	}
+
 	links, listErr := s.api.ListAllLinks(r.Context(), chatID)
 	if listErr != nil {
 		writeScrapperError(w, listErr, "list all links")
 		return
 	}
 
+	_ = s.api.Set(r.Context(), cacheKey, links)
 	writeJSON(w, http.StatusOK, links)
 }
 

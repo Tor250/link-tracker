@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func TestValkeyCache_E2E(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	chatID := int64(123)
-	chatIDStr := fmt.Sprintf("%d", chatID)
+	chatIDStr := strconv.FormatInt(chatID, 10)
 
 	resp, err := http.Post(baseURL+"/tg-chat/"+chatIDStr, "application/json", nil)
 	require.NoError(t, err)
@@ -121,7 +122,7 @@ func startValkeyCluster(ctx context.Context, t *testing.T, networkName string) s
 	t.Helper()
 
 	nodes := make([]valkeyNode, 3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		nodeName := fmt.Sprintf("valkey-%d", i+1)
 		req := testcontainers.ContainerRequest{
 			Image:    "valkey/valkey:7.2-alpine",

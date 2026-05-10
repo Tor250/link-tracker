@@ -46,6 +46,24 @@ type Config struct {
 	ValkeyAddrs   []string
 	ValkeyTTL     time.Duration
 	ValkeyEnabled bool
+
+	// Resilience patterns configuration
+	HTTPTimeout        time.Duration
+	HTTPRetryAttempts  uint
+	HTTPRetryDelay     time.Duration
+	HTTPRetryableCodes []uint32
+
+	CircuitBreakerEnabled     bool
+	CircuitBreakerTimeout     time.Duration
+	CircuitBreakerInterval    time.Duration
+	CircuitBreakerThreshold   float64
+	CircuitBreakerMinRequests uint32
+
+	RateLimitEnabled bool
+	RateLimitRate    float64
+	RateLimitBurst   int
+
+	FallbackEnabled bool
 }
 
 const (
@@ -78,6 +96,24 @@ const (
 	defaultValkeyAddrs      = "localhost:6381,localhost:6382,localhost:6383"
 	defaultValkeyTTL        = 5 * time.Minute
 	defaultValkeyEnabled    = true
+
+	// Resilience defaults
+	defaultHTTPTimeout        = 10 * time.Second
+	defaultHTTPRetryAttempts  = uint(3)
+	defaultHTTPRetryDelay     = 1 * time.Second
+	defaultHTTPRetryableCodes = "500,502,503,504"
+
+	defaultCircuitBreakerEnabled     = true
+	defaultCircuitBreakerTimeout     = 30 * time.Second
+	defaultCircuitBreakerInterval    = 30 * time.Second
+	defaultCircuitBreakerThreshold   = 0.5
+	defaultCircuitBreakerMinRequests = uint32(10)
+
+	defaultRateLimitEnabled = true
+	defaultRateLimitRate    = 10.0
+	defaultRateLimitBurst   = 20
+
+	defaultFallbackEnabled = true
 )
 
 // Load загружает конфигурацию для bot и требует Telegram-токен
@@ -126,6 +162,23 @@ func load(requireToken bool) (*Config, error) {
 	valkeyTTL := normalizeDurationSeconds(os.Getenv("VALKEY_TTL_SECONDS"), defaultValkeyTTL)
 	valkeyEnabled := normalizeBool(os.Getenv("VALKEY_ENABLED"), defaultValkeyEnabled)
 
+	httpTimeout := normalizeDurationSeconds(os.Getenv("HTTP_TIMEOUT_SECONDS"), defaultHTTPTimeout)
+	httpRetryAttempts := normalizePositiveInt(os.Getenv("HTTP_RETRY_ATTEMPTS"), int(defaultHTTPRetryAttempts))
+	httpRetryDelay := normalizeDurationSeconds(os.Getenv("HTTP_RETRY_DELAY_SECONDS"), defaultHTTPRetryDelay)
+	httpRetryableCodes := normalizeRetryableCodes(os.Getenv("HTTP_RETRYABLE_CODES"), defaultHTTPRetryableCodes)
+
+	cbEnabled := normalizeBool(os.Getenv("CIRCUIT_BREAKER_ENABLED"), defaultCircuitBreakerEnabled)
+	cbTimeout := normalizeDurationSeconds(os.Getenv("CIRCUIT_BREAKER_TIMEOUT_SECONDS"), defaultCircuitBreakerTimeout)
+	cbInterval := normalizeDurationSeconds(os.Getenv("CIRCUIT_BREAKER_INTERVAL_SECONDS"), defaultCircuitBreakerInterval)
+	cbThreshold := normalizeFloat(os.Getenv("CIRCUIT_BREAKER_THRESHOLD"), defaultCircuitBreakerThreshold)
+	cbMinReqs := normalizePositiveInt(os.Getenv("CIRCUIT_BREAKER_MIN_REQUESTS"), int(defaultCircuitBreakerMinRequests))
+
+	rlEnabled := normalizeBool(os.Getenv("RATE_LIMIT_ENABLED"), defaultRateLimitEnabled)
+	rlRate := normalizeFloat(os.Getenv("RATE_LIMIT_RATE"), defaultRateLimitRate)
+	rlBurst := normalizePositiveInt(os.Getenv("RATE_LIMIT_BURST"), defaultRateLimitBurst)
+
+	fallbackEnabled := normalizeBool(os.Getenv("FALLBACK_ENABLED"), defaultFallbackEnabled)
+
 	return &Config{
 		TelegramToken:          token,
 		LogLevel:               level,
@@ -159,6 +212,23 @@ func load(requireToken bool) (*Config, error) {
 		ValkeyAddrs:            normalizeBrokers(envOrDefault("VALKEY_ADDRS", defaultValkeyAddrs)),
 		ValkeyTTL:              valkeyTTL,
 		ValkeyEnabled:          valkeyEnabled,
+
+		HTTPTimeout:        httpTimeout,
+		HTTPRetryAttempts:  uint(httpRetryAttempts),
+		HTTPRetryDelay:     httpRetryDelay,
+		HTTPRetryableCodes: httpRetryableCodes,
+
+		CircuitBreakerEnabled:     cbEnabled,
+		CircuitBreakerTimeout:     cbTimeout,
+		CircuitBreakerInterval:    cbInterval,
+		CircuitBreakerThreshold:   cbThreshold,
+		CircuitBreakerMinRequests: uint32(cbMinReqs),
+
+		RateLimitEnabled: rlEnabled,
+		RateLimitRate:    rlRate,
+		RateLimitBurst:   rlBurst,
+
+		FallbackEnabled: fallbackEnabled,
 	}, nil
 }
 
@@ -266,6 +336,41 @@ func normalizeDurationSeconds(raw string, fallback time.Duration) time.Duration 
 		return fallback
 	}
 	return time.Duration(parsed) * time.Second
+}
+
+func normalizeRetryableCodes(raw string, fallback string) []uint32 {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		s = fallback
+	}
+	parts := strings.Split(s, ",")
+	codes := make([]uint32, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		var code uint32
+		if _, err := fmt.Sscan(p, &code); err == nil {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 0 {
+		return []uint32{500, 502, 503, 504}
+	}
+	return codes
+}
+
+func normalizeFloat(raw string, fallback float64) float64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+	var parsed float64
+	if _, err := fmt.Sscan(raw, &parsed); err != nil || parsed <= 0 || parsed > 1 {
+		return fallback
+	}
+	return parsed
 }
 
 func normalizeBool(raw string, fallback bool) bool {

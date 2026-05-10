@@ -8,17 +8,22 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
 const (
-	defaultDuration = 5 * time.Minute
-	defaultThreads  = 8
-	defaultTimeout  = 10 * time.Second
-	tickerInterval  = 500 * time.Millisecond
-	maxChatID       = 1000
+	defaultDuration  = 5 * time.Minute
+	defaultThreads   = 8
+	defaultTimeout   = 10 * time.Second
+	tickerInterval   = 500 * time.Millisecond
+	maxChatID        = 1000
+	repoCount        = 10000
+	percentThreshold = 99
+	progressInterval = 30 * time.Second
+	percentFactor    = 100.0
 )
 
 var (
@@ -56,7 +61,7 @@ func (s *stats) record(latency int64, success bool) {
 	s.mu.Unlock()
 }
 
-func worker(ctx context.Context, id int, st *stats, wg *sync.WaitGroup) {
+func worker(ctx context.Context, st *stats, wg *sync.WaitGroup) {
 	defer wg.Done()
 
 	client := &http.Client{Timeout: defaultTimeout}
@@ -68,8 +73,7 @@ func worker(ctx context.Context, id int, st *stats, wg *sync.WaitGroup) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// 99% GET /list, 1% POST /links
-			if rand.Intn(100) < 99 { // 99% GET, 1% POST
+			if rand.Intn(percentFactor) < percentThreshold {
 				st.doGetRequest(client)
 			} else {
 				st.doPostRequest(client)
@@ -80,12 +84,12 @@ func worker(ctx context.Context, id int, st *stats, wg *sync.WaitGroup) {
 
 func (s *stats) doGetRequest(client *http.Client) {
 	chatID := rand.Int63n(maxChatID) + 1
-	req, err := http.NewRequest("GET", *addr+"/list", nil)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", *addr+"/list", nil)
 	if err != nil {
 		s.record(0, false)
 		return
 	}
-	req.Header.Set("Tg-Chat-Id", fmt.Sprintf("%d", chatID))
+	req.Header.Set("Tg-Chat-Id", strconv.FormatInt(chatID, 10))
 
 	start := time.Now()
 	resp, err := client.Do(req)
@@ -95,30 +99,43 @@ func (s *stats) doGetRequest(client *http.Client) {
 		s.record(latency, false)
 		return
 	}
-	defer resp.Body.Close()
+	if closeErr := resp.Body.Close(); closeErr != nil {
+		s.record(latency, false)
+		return
+	}
 
 	success := resp.StatusCode == http.StatusOK
 	s.record(latency, success)
 }
 
 func (s *stats) doPostRequest(client *http.Client) {
-	chatID := rand.Int63n(1000) + 1
+	chatID := rand.Int63n(maxChatID) + 1
 	payload := map[string]interface{}{
-		"link":   fmt.Sprintf("https://github.com/example/repo-%d", rand.Intn(10000)),
+		"link":   fmt.Sprintf("https://github.com/example/repo-%d", rand.Intn(repoCount)),
 		"chatId": chatID,
 		"tags":   []string{"test"},
 	}
 	body, _ := json.Marshal(payload)
 
+	req, err := http.NewRequestWithContext(context.Background(), "POST", *addr+"/links", bytes.NewReader(body))
+	if err != nil {
+		s.record(0, false)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+
 	start := time.Now()
-	resp, err := client.Post(*addr+"/links", "application/json", bytes.NewReader(body))
+	resp, err := client.Do(req)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil {
 		s.record(latency, false)
 		return
 	}
-	defer resp.Body.Close()
+	if closeErr := resp.Body.Close(); closeErr != nil {
+		s.record(latency, false)
+		return
+	}
 
 	success := resp.StatusCode == http.StatusOK
 	s.record(latency, success)
@@ -139,15 +156,13 @@ func main() {
 	var wg sync.WaitGroup
 	st := &stats{}
 
-	// Start workers
-	for i := range *threads {
+	for range *threads {
 		wg.Add(1)
-		go worker(ctx, i, st, &wg)
+		go worker(ctx, st, &wg)
 	}
 
-	// Print progress
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		ticker := time.NewTicker(progressInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -164,11 +179,10 @@ func main() {
 
 	wg.Wait()
 
-	// Print results
 	fmt.Println("\n=== Load Test Results ===")
 	fmt.Printf("Total Requests: %d\n", st.totalRequests)
-	fmt.Printf("Successful: %d (%.1f%%)\n", st.successCount, float64(st.successCount)/float64(st.totalRequests)*100)
-	fmt.Printf("Failed: %d (%.1f%%)\n", st.errorCount, float64(st.errorCount)/float64(st.totalRequests)*100)
+	fmt.Printf("Successful: %d (%.1f%%)\n", st.successCount, float64(st.successCount)/float64(st.totalRequests)*percentFactor)
+	fmt.Printf("Failed: %d (%.1f%%)\n", st.errorCount, float64(st.errorCount)/float64(st.totalRequests)*percentFactor)
 	if st.totalRequests > 0 {
 		fmt.Printf("Average Latency: %dms\n", st.totalLatency/st.totalRequests)
 		fmt.Printf("Min Latency: %dms\n", st.minLatency)

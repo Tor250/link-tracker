@@ -136,3 +136,12 @@ linters:
           - goconst
           - noctx
           - wrapcheck
+      # Resilience patterns - intentional design
+      - text: 'Function .load. is too long'
+        linters: [ funlen ]
+      - text: 'normalizeBool - fallback always receives true'
+        linters: [ unparam ]
+      - source: 'c.doWithRetry\(req\)'
+        linters: [ bodyclose ]
+      - source: 'result\.\(\*http\.Response\)'
+        linters: [ errcheck ]

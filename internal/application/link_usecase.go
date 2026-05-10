@@ -191,6 +191,26 @@ func (uc *LinkUseCase) InvalidateChatCache(ctx context.Context, chatID int64) {
 	}
 }
 
+func (uc *LinkUseCase) GetWithCache(ctx context.Context, cacheKey string, result interface{}) error {
+	if uc.cache == nil {
+		return errors.New("cache is not configured")
+	}
+	if err := uc.cache.Get(ctx, cacheKey, result); err != nil {
+		return fmt.Errorf("cache get failed: %w", err)
+	}
+	return nil
+}
+
+func (uc *LinkUseCase) Set(ctx context.Context, cacheKey string, result interface{}) error {
+	if uc.cache == nil {
+		return errors.New("cache is not configured")
+	}
+	if err := uc.cache.Set(ctx, cacheKey, result); err != nil {
+		return fmt.Errorf("cache set failed: %w", err)
+	}
+	return nil
+}
+
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
 	batchSize := uc.checkBatchSize
 	if batchSize <= 0 {

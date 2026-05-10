@@ -22,6 +22,8 @@ type mockScrapperAPI struct {
 	removeFn     func(context.Context, int64, string) error
 	listFn       func(context.Context, int64, *string) ([]domain.Link, error)
 	listAllFn    func(context.Context, int64) ([]domain.Link, error)
+	getCacheFn   func(context.Context, string, interface{}) error
+	setCacheFn   func(context.Context, string, interface{}) error
 }
 
 func (m *mockScrapperAPI) RegisterChat(ctx context.Context, chatID int64) error {
@@ -59,6 +61,18 @@ func (m *mockScrapperAPI) ListAllLinks(ctx context.Context, chatID int64) ([]dom
 		return m.listAllFn(ctx, chatID)
 	}
 	return nil, nil
+}
+func (m *mockScrapperAPI) GetWithCache(ctx context.Context, cacheKey string, result interface{}) error {
+	if m.getCacheFn != nil {
+		return m.getCacheFn(ctx, cacheKey, result)
+	}
+	return nil
+}
+func (m *mockScrapperAPI) Set(ctx context.Context, cacheKey string, result interface{}) error {
+	if m.setCacheFn != nil {
+		return m.setCacheFn(ctx, cacheKey, result)
+	}
+	return nil
 }
 
 func TestScrapperServer_AddLink_ReturnsJSON(t *testing.T) {
