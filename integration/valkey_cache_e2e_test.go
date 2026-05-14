@@ -140,7 +140,11 @@ func startValkeyCluster(ctx context.Context, t *testing.T, networkName string) s
 				"--bind", "0.0.0.0",
 				"--protected-mode", "no",
 			},
-			WaitingFor: wait.ForLog("Cluster state changed: ok").WithStartupTimeout(60 * time.Second),
+			ExposedPorts: []string{"6379/tcp"},
+			WaitingFor: wait.ForAll(
+				wait.ForListeningPort("6379/tcp"),
+				wait.ForExec([]string{"valkey-cli", "ping"}).WithStartupTimeout(60*time.Second),
+			),
 		}
 		ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 			ContainerRequest: req,
@@ -155,12 +159,15 @@ func startValkeyCluster(ctx context.Context, t *testing.T, networkName string) s
 		}
 	}
 
-	time.Sleep(5 * time.Second)
+	// Wait for all nodes to be ready
+	time.Sleep(3 * time.Second)
+
 	nodeNames := make([]string, 3)
 	for i, n := range nodes {
 		nodeNames[i] = n.internalAddr
 	}
 
+	// Create cluster
 	cmd := []string{
 		"sh", "-c",
 		fmt.Sprintf("echo 'yes' | valkey-cli --cluster create %s --cluster-replicas 0",
@@ -170,6 +177,8 @@ func startValkeyCluster(ctx context.Context, t *testing.T, networkName string) s
 	exitCode, _, err := nodes[0].container.Exec(ctx, cmd)
 	require.NoError(t, err)
 	require.Equal(t, 0, exitCode, "cluster creation failed")
+
+	// Wait for cluster to stabilize
 	time.Sleep(5 * time.Second)
 
 	t.Cleanup(func() {
