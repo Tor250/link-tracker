@@ -90,15 +90,21 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize valkey client: %w", valkeyErr)
 	}
 
+	options := []application.LinkUseCaseOption{
+		application.WithCheckBatchSize(cfg.CheckBatchSize),
+		application.WithCheckWorkers(cfg.CheckWorkers),
+	}
+	if valkeyClient != nil {
+		options = append(options, application.WithCache(valkeyClient))
+	}
+
 	uc := application.NewLinkUseCase(
 		linkRepo,
 		chatRepo,
 		ghClient,
 		soClient,
 		botNotifier,
-		application.WithCheckBatchSize(cfg.CheckBatchSize),
-		application.WithCheckWorkers(cfg.CheckWorkers),
-		application.WithCache(valkeyClient),
+		options...,
 	)
 	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr)
 

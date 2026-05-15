@@ -116,6 +116,7 @@ Docker Compose разворачивает отказоустойчивый кл�
 ```bash
 make test
 make test-integration-db
+make test-integration-app
 make test-integration
 make test-kafka-e2e
 make test-valkey-e2e

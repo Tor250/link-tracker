@@ -14,8 +14,10 @@ help:
 	@$(foreach mod,$(MODULES),echo "  \033[36mmake build_$(mod)\033[0m - Build $(mod) module";)
 	@echo "  \033[36mmake test\033[0m - Run unit tests"
 	@echo "  \033[36mmake test-integration-db\033[0m - Run postgres/repository integration tests"
+	@echo "  \033[36mmake test-integration-app\033[0m - Run Bot<->Scrapper HTTP integration test"
 	@echo "  \033[36mmake test-integration\033[0m - Run integration tests from ./integration/..."
 	@echo "  \033[36mmake test-kafka-e2e\033[0m - Run Scrapper -> Kafka -> Bot integration test"
+	@echo "  \033[36mmake test-valkey-e2e\033[0m - Run Scrapper GET /list caching integration test"
 	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka stack for local run"
 
 .PHONY: build
@@ -47,6 +49,11 @@ test-integration-db:
 .PHONY: test-integration
 test-integration:
 	@go test -tags=integration -v -count=1 ./integration/...
+
+## test-integration-app: run Bot<->Scrapper HTTP integration
+.PHONY: test-integration-app
+test-integration-app:
+	@go test -tags=integration -v -count=1 ./integration -run TestScrapperEndpoints_E2E
 
 .PHONY: test-kafka-e2e
 test-kafka-e2e:
