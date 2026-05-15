@@ -43,9 +43,10 @@ type Config struct {
 	OutboxPollInterval time.Duration
 	OutboxBatchSize    int
 
-	ValkeyAddrs   []string
-	ValkeyTTL     time.Duration
-	ValkeyEnabled bool
+	ValkeyAddrs              []string
+	ValkeyTTL                time.Duration
+	ValkeyEnabled            bool
+	ValkeyClientCacheEnabled bool
 
 	// Resilience patterns configuration
 	HTTPTimeout        time.Duration
@@ -68,35 +69,36 @@ type Config struct {
 }
 
 const (
-	defaultLogLevel         = "info"
-	defaultDatabaseURL      = "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable"
-	defaultBotHTTPAddr      = ":8081"
-	defaultBotGRPCAddr      = ":8091"
-	defaultBotURL           = "http://localhost:8081"
-	defaultScrapperHTTPAddr = ":8080"
-	defaultScrapperGRPCAddr = ":8090"
-	defaultScrapperURL      = "http://localhost:8080"
-	defaultGitHubBaseURL    = "https://api.github.com"
-	defaultStackOverflowURL = "https://api.stackexchange.com/2.3"
-	defaultCheckInterval    = time.Minute
-	defaultCheckBatchSize   = 100
-	defaultCheckWorkers     = 4
-	minCheckBatchSize       = 50
-	maxCheckBatchSize       = 500
-	defaultKafkaBrokers     = "localhost:9092,localhost:9093,localhost:9094"
-	defaultKafkaTopic       = "link-updates"
-	defaultKafkaDLQTopic    = "link-updates-dlq"
-	defaultKafkaGroupID     = "link-tracker-bot"
-	defaultKafkaFormat      = "json"
-	defaultSchemaRegistry   = "http://localhost:8085"
-	defaultKafkaMaxRetries  = 3
-	defaultKafkaBackoff     = 2 * time.Second
-	defaultOutboxEnabled    = true
-	defaultOutboxPoll       = 2 * time.Second
-	defaultOutboxBatchSize  = 100
-	defaultValkeyAddrs      = "localhost:6381,localhost:6382,localhost:6383"
-	defaultValkeyTTL        = 5 * time.Minute
-	defaultValkeyEnabled    = true
+	defaultLogLevel                 = "info"
+	defaultDatabaseURL              = "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable"
+	defaultBotHTTPAddr              = ":8081"
+	defaultBotGRPCAddr              = ":8091"
+	defaultBotURL                   = "http://localhost:8081"
+	defaultScrapperHTTPAddr         = ":8080"
+	defaultScrapperGRPCAddr         = ":8090"
+	defaultScrapperURL              = "http://localhost:8080"
+	defaultGitHubBaseURL            = "https://api.github.com"
+	defaultStackOverflowURL         = "https://api.stackexchange.com/2.3"
+	defaultCheckInterval            = time.Minute
+	defaultCheckBatchSize           = 100
+	defaultCheckWorkers             = 4
+	minCheckBatchSize               = 50
+	maxCheckBatchSize               = 500
+	defaultKafkaBrokers             = "localhost:9092,localhost:9093,localhost:9094"
+	defaultKafkaTopic               = "link-updates"
+	defaultKafkaDLQTopic            = "link-updates-dlq"
+	defaultKafkaGroupID             = "link-tracker-bot"
+	defaultKafkaFormat              = "json"
+	defaultSchemaRegistry           = "http://localhost:8085"
+	defaultKafkaMaxRetries          = 3
+	defaultKafkaBackoff             = 2 * time.Second
+	defaultOutboxEnabled            = true
+	defaultOutboxPoll               = 2 * time.Second
+	defaultOutboxBatchSize          = 100
+	defaultValkeyAddrs              = "localhost:6381,localhost:6382,localhost:6383"
+	defaultValkeyTTL                = 5 * time.Minute
+	defaultValkeyEnabled            = true
+	defaultValkeyClientCacheEnabled = true
 
 	// Resilience defaults
 	defaultHTTPTimeout        = 10 * time.Second
@@ -163,6 +165,10 @@ func load(requireToken bool) (*Config, error) {
 	outboxEnabled := normalizeBool(os.Getenv("OUTBOX_ENABLED"), defaultOutboxEnabled)
 	valkeyTTL := normalizeDurationSeconds(os.Getenv("VALKEY_TTL_SECONDS"), defaultValkeyTTL)
 	valkeyEnabled := normalizeBool(os.Getenv("VALKEY_ENABLED"), defaultValkeyEnabled)
+	valkeyClientCacheEnabled := normalizeBool(
+		os.Getenv("VALKEY_CLIENT_CACHE_ENABLED"),
+		defaultValkeyClientCacheEnabled,
+	)
 
 	httpTimeout := normalizeDurationSeconds(os.Getenv("HTTP_TIMEOUT_SECONDS"), defaultHTTPTimeout)
 	httpRetryAttempts := normalizePositiveInt(os.Getenv("HTTP_RETRY_ATTEMPTS"), int(defaultHTTPRetryAttempts))
@@ -183,38 +189,39 @@ func load(requireToken bool) (*Config, error) {
 	fallbackEnabled := normalizeBool(os.Getenv("FALLBACK_ENABLED"), defaultFallbackEnabled)
 
 	return &Config{
-		TelegramToken:          token,
-		LogLevel:               level,
-		GitHubToken:            strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		DatabaseURL:            databaseURL,
-		AccessType:             accessType,
-		BotHTTPAddr:            envOrDefault("BOT_HTTP_ADDR", defaultBotHTTPAddr),
-		BotGRPCAddr:            envOrDefault("BOT_GRPC_ADDR", defaultBotGRPCAddr),
-		BotTransport:           normalizeBotTransport(os.Getenv("BOT_TRANSPORT")),
-		BotURL:                 envOrDefault("BOT_URL", defaultBotURL),
-		ScrapperHTTPAddr:       envOrDefault("SCRAPPER_HTTP_ADDR", defaultScrapperHTTPAddr),
-		ScrapperGRPCAddr:       envOrDefault("SCRAPPER_GRPC_ADDR", defaultScrapperGRPCAddr),
-		ScrapperTransport:      normalizeTransport(os.Getenv("SCRAPPER_TRANSPORT")),
-		ScrapperURL:            envOrDefault("SCRAPPER_URL", defaultScrapperURL),
-		GitHubBaseURL:          envOrDefault("GITHUB_API_BASE_URL", defaultGitHubBaseURL),
-		StackOverflowBaseURL:   envOrDefault("STACKOVERFLOW_API_BASE_URL", defaultStackOverflowURL),
-		CheckInterval:          checkInterval,
-		CheckBatchSize:         checkBatchSize,
-		CheckWorkers:           checkWorkers,
-		KafkaBrokers:           normalizeBrokers(envOrDefault("KAFKA_BROKERS", defaultKafkaBrokers)),
-		KafkaTopic:             envOrDefault("KAFKA_TOPIC", defaultKafkaTopic),
-		KafkaDLQTopic:          envOrDefault("KAFKA_DLQ_TOPIC", defaultKafkaDLQTopic),
-		KafkaGroupID:           envOrDefault("KAFKA_GROUP_ID", defaultKafkaGroupID),
-		KafkaMessageFormat:     normalizeMessageFormat(os.Getenv("KAFKA_MESSAGE_FORMAT")),
-		KafkaSchemaRegistryURL: envOrDefault("KAFKA_SCHEMA_REGISTRY_URL", defaultSchemaRegistry),
-		KafkaMaxRetries:        normalizePositiveInt(os.Getenv("KAFKA_MAX_RETRIES"), defaultKafkaMaxRetries),
-		KafkaRetryBackoff:      kafkaBackoff,
-		OutboxEnabled:          outboxEnabled,
-		OutboxPollInterval:     outboxPoll,
-		OutboxBatchSize:        normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
-		ValkeyAddrs:            normalizeBrokers(envOrDefault("VALKEY_ADDRS", defaultValkeyAddrs)),
-		ValkeyTTL:              valkeyTTL,
-		ValkeyEnabled:          valkeyEnabled,
+		TelegramToken:            token,
+		LogLevel:                 level,
+		GitHubToken:              strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		DatabaseURL:              databaseURL,
+		AccessType:               accessType,
+		BotHTTPAddr:              envOrDefault("BOT_HTTP_ADDR", defaultBotHTTPAddr),
+		BotGRPCAddr:              envOrDefault("BOT_GRPC_ADDR", defaultBotGRPCAddr),
+		BotTransport:             normalizeBotTransport(os.Getenv("BOT_TRANSPORT")),
+		BotURL:                   envOrDefault("BOT_URL", defaultBotURL),
+		ScrapperHTTPAddr:         envOrDefault("SCRAPPER_HTTP_ADDR", defaultScrapperHTTPAddr),
+		ScrapperGRPCAddr:         envOrDefault("SCRAPPER_GRPC_ADDR", defaultScrapperGRPCAddr),
+		ScrapperTransport:        normalizeTransport(os.Getenv("SCRAPPER_TRANSPORT")),
+		ScrapperURL:              envOrDefault("SCRAPPER_URL", defaultScrapperURL),
+		GitHubBaseURL:            envOrDefault("GITHUB_API_BASE_URL", defaultGitHubBaseURL),
+		StackOverflowBaseURL:     envOrDefault("STACKOVERFLOW_API_BASE_URL", defaultStackOverflowURL),
+		CheckInterval:            checkInterval,
+		CheckBatchSize:           checkBatchSize,
+		CheckWorkers:             checkWorkers,
+		KafkaBrokers:             normalizeBrokers(envOrDefault("KAFKA_BROKERS", defaultKafkaBrokers)),
+		KafkaTopic:               envOrDefault("KAFKA_TOPIC", defaultKafkaTopic),
+		KafkaDLQTopic:            envOrDefault("KAFKA_DLQ_TOPIC", defaultKafkaDLQTopic),
+		KafkaGroupID:             envOrDefault("KAFKA_GROUP_ID", defaultKafkaGroupID),
+		KafkaMessageFormat:       normalizeMessageFormat(os.Getenv("KAFKA_MESSAGE_FORMAT")),
+		KafkaSchemaRegistryURL:   envOrDefault("KAFKA_SCHEMA_REGISTRY_URL", defaultSchemaRegistry),
+		KafkaMaxRetries:          normalizePositiveInt(os.Getenv("KAFKA_MAX_RETRIES"), defaultKafkaMaxRetries),
+		KafkaRetryBackoff:        kafkaBackoff,
+		OutboxEnabled:            outboxEnabled,
+		OutboxPollInterval:       outboxPoll,
+		OutboxBatchSize:          normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
+		ValkeyAddrs:              normalizeBrokers(envOrDefault("VALKEY_ADDRS", defaultValkeyAddrs)),
+		ValkeyTTL:                valkeyTTL,
+		ValkeyEnabled:            valkeyEnabled,
+		ValkeyClientCacheEnabled: valkeyClientCacheEnabled,
 
 		HTTPTimeout:        httpTimeout,
 		HTTPRetryAttempts:  uint(httpRetryAttempts),

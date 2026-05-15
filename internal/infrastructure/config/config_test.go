@@ -57,6 +57,7 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.True(t, cfg.OutboxEnabled)
 	assert.Equal(t, 100, cfg.CheckBatchSize)
 	assert.Equal(t, 4, cfg.CheckWorkers)
+	assert.True(t, cfg.ValkeyClientCacheEnabled)
 }
 
 func TestLoadScrapper_WithoutToken(t *testing.T) {
@@ -89,6 +90,7 @@ func TestLoad_KafkaOverrides(t *testing.T) {
 	t.Setenv("KAFKA_MESSAGE_FORMAT", "avro")
 	t.Setenv("KAFKA_MAX_RETRIES", "7")
 	t.Setenv("OUTBOX_ENABLED", "false")
+	t.Setenv("VALKEY_CLIENT_CACHE_ENABLED", "false")
 
 	cfg, err := config.Load()
 	require.NoError(t, err)
@@ -98,6 +100,7 @@ func TestLoad_KafkaOverrides(t *testing.T) {
 	assert.Equal(t, "avro", cfg.KafkaMessageFormat)
 	assert.Equal(t, 7, cfg.KafkaMaxRetries)
 	assert.False(t, cfg.OutboxEnabled)
+	assert.False(t, cfg.ValkeyClientCacheEnabled)
 }
 
 func TestLoad_ResilienceOverrides(t *testing.T) {

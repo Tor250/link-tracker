@@ -19,6 +19,10 @@ help:
 	@echo "  \033[36mmake test-kafka-e2e\033[0m - Run Scrapper -> Kafka -> Bot integration test"
 	@echo "  \033[36mmake test-valkey-e2e\033[0m - Run Scrapper GET /list caching integration test"
 	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka stack for local run"
+	@echo "  \033[36mmake load-test\033[0m - Run load test (use LOADTEST_ARGS for custom flags)"
+	@echo "  \033[36mmake load-test-no-cache\033[0m - Load test scenario without Valkey"
+	@echo "  \033[36mmake load-test-valkey\033[0m - Load test scenario with Valkey only"
+	@echo "  \033[36mmake load-test-client-cache\033[0m - Load test scenario with Valkey + client-side cache"
 
 .PHONY: build
 build:
@@ -65,7 +69,19 @@ test-valkey-e2e:
 
 .PHONY: load-test
 load-test:
-	@go run ./tests/loadtest/main.go -addr=http://localhost:8080 -duration=5m -threads=8
+	@go run ./tests/loadtest/main.go -addr=http://localhost:8080 -duration=5m -ramp-up=1m -workers=$$(($$(nproc)*2)) $(LOADTEST_ARGS)
+
+.PHONY: load-test-no-cache
+load-test-no-cache:
+	@make load-test LOADTEST_ARGS="-mode=no-cache -report=tests/loadtest/no-cache.md"
+
+.PHONY: load-test-valkey
+load-test-valkey:
+	@make load-test LOADTEST_ARGS="-mode=with-valkey -report=tests/loadtest/with-valkey.md"
+
+.PHONY: load-test-client-cache
+load-test-client-cache:
+	@make load-test LOADTEST_ARGS="-mode=with-client-cache -report=tests/loadtest/with-client-cache.md"
 
 .PHONY: infra-up
 infra-up:
