@@ -106,7 +106,11 @@ func New(cfg *config.Config) (_ *App, err error) {
 		botNotifier,
 		options...,
 	)
-	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr)
+	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr, httpserver.RateLimiterConfig{
+		Enabled: cfg.RateLimitEnabled,
+		Rate:    cfg.RateLimitRate,
+		Burst:   cfg.RateLimitBurst,
+	})
 
 	grpcServer, grpcListener, grpcErr := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)
 	if grpcErr != nil {

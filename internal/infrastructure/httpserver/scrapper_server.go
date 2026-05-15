@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/time/rate"
 
 	"link-tracker/internal/domain"
 )
@@ -30,14 +33,37 @@ type ScrapperServer struct {
 	api    ScrapperAPI
 	srv    *http.Server
 	router chi.Router
+
+	limiter *ipRateLimiter
 }
 
-func NewScrapperServer(api ScrapperAPI, addr string) *ScrapperServer {
+type RateLimiterConfig struct {
+	Enabled bool
+	Rate    float64
+	Burst   int
+}
+
+type ipRateLimiter struct {
+	mu       sync.Mutex
+	limiters map[string]*rate.Limiter
+	rate     rate.Limit
+	burst    int
+}
+
+func NewScrapperServer(api ScrapperAPI, addr string, cfg RateLimiterConfig) *ScrapperServer {
 	router := chi.NewRouter()
 	s := &ScrapperServer{
 		api:    api,
 		srv:    &http.Server{Addr: addr, Handler: router},
 		router: router,
+	}
+	if cfg.Enabled && cfg.Rate > 0 && cfg.Burst > 0 {
+		s.limiter = &ipRateLimiter{
+			limiters: make(map[string]*rate.Limiter),
+			rate:     rate.Limit(cfg.Rate),
+			burst:    cfg.Burst,
+		}
+		router.Use(s.rateLimitMiddleware)
 	}
 	router.Post("/tg-chat/{id}", s.HandleRegisterChat)
 	router.Delete("/tg-chat/{id}", s.HandleUnregisterChat)
@@ -213,4 +239,55 @@ func writeScrapperError(w http.ResponseWriter, err error, op string) {
 		slog.Warn("Scrapper request failed", slog.String("operation", op), slog.Any("error", err))
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+func (s *ScrapperServer) rateLimitMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.limiter == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		ip := clientIP(r)
+		if ip == "" {
+			ip = "unknown"
+		}
+		limiter := s.getOrCreateLimiter(ip)
+		if !limiter.Allow() {
+			writeJSONError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *ScrapperServer) getOrCreateLimiter(ip string) *rate.Limiter {
+	s.limiter.mu.Lock()
+	defer s.limiter.mu.Unlock()
+
+	if limiter, ok := s.limiter.limiters[ip]; ok {
+		return limiter
+	}
+
+	limiter := rate.NewLimiter(s.limiter.rate, s.limiter.burst)
+	s.limiter.limiters[ip] = limiter
+	return limiter
+}
+
+func clientIP(r *http.Request) string {
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+		parts := strings.Split(forwarded, ",")
+		if len(parts) > 0 {
+			ip := strings.TrimSpace(parts[0])
+			if ip != "" {
+				return ip
+			}
+		}
+	}
+
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }

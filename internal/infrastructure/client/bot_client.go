@@ -10,11 +10,11 @@ import (
 )
 
 type BotClient struct {
-	httpClient *http.Client
+	httpClient HTTPDoer
 	baseURL    string
 }
 
-func NewBotClient(baseURL string, httpClient *http.Client) *BotClient {
+func NewBotClient(baseURL string, httpClient HTTPDoer) *BotClient {
 	if httpClient == nil {
 		httpClient = newHTTPClient()
 	}

@@ -16,7 +16,7 @@ import (
 )
 
 type StackOverflowClient struct {
-	httpClient *http.Client
+	httpClient HTTPDoer
 	baseURL    string
 }
 
@@ -50,7 +50,7 @@ type stackOverflowAnswer struct {
 	}
 }
 
-func NewStackOverflowClient(httpClient *http.Client) *StackOverflowClient {
+func NewStackOverflowClient(httpClient HTTPDoer) *StackOverflowClient {
 	if httpClient == nil {
 		httpClient = newHTTPClient()
 	}

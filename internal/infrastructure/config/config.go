@@ -51,6 +51,7 @@ type Config struct {
 	HTTPTimeout        time.Duration
 	HTTPRetryAttempts  uint
 	HTTPRetryDelay     time.Duration
+	HTTPRetryStrategy  string
 	HTTPRetryableCodes []uint32
 
 	CircuitBreakerEnabled     bool
@@ -101,6 +102,7 @@ const (
 	defaultHTTPTimeout        = 10 * time.Second
 	defaultHTTPRetryAttempts  = uint(3)
 	defaultHTTPRetryDelay     = 1 * time.Second
+	defaultHTTPRetryStrategy  = "constant"
 	defaultHTTPRetryableCodes = "500,502,503,504"
 
 	defaultCircuitBreakerEnabled     = true
@@ -165,16 +167,17 @@ func load(requireToken bool) (*Config, error) {
 	httpTimeout := normalizeDurationSeconds(os.Getenv("HTTP_TIMEOUT_SECONDS"), defaultHTTPTimeout)
 	httpRetryAttempts := normalizePositiveInt(os.Getenv("HTTP_RETRY_ATTEMPTS"), int(defaultHTTPRetryAttempts))
 	httpRetryDelay := normalizeDurationSeconds(os.Getenv("HTTP_RETRY_DELAY_SECONDS"), defaultHTTPRetryDelay)
+	httpRetryStrategy := normalizeRetryStrategy(os.Getenv("HTTP_RETRY_STRATEGY"), defaultHTTPRetryStrategy)
 	httpRetryableCodes := normalizeRetryableCodes(os.Getenv("HTTP_RETRYABLE_CODES"), defaultHTTPRetryableCodes)
 
 	cbEnabled := normalizeBool(os.Getenv("CIRCUIT_BREAKER_ENABLED"), defaultCircuitBreakerEnabled)
 	cbTimeout := normalizeDurationSeconds(os.Getenv("CIRCUIT_BREAKER_TIMEOUT_SECONDS"), defaultCircuitBreakerTimeout)
 	cbInterval := normalizeDurationSeconds(os.Getenv("CIRCUIT_BREAKER_INTERVAL_SECONDS"), defaultCircuitBreakerInterval)
-	cbThreshold := normalizeFloat(os.Getenv("CIRCUIT_BREAKER_THRESHOLD"), defaultCircuitBreakerThreshold)
+	cbThreshold := normalizeRatio(os.Getenv("CIRCUIT_BREAKER_THRESHOLD"), defaultCircuitBreakerThreshold)
 	cbMinReqs := normalizePositiveInt(os.Getenv("CIRCUIT_BREAKER_MIN_REQUESTS"), int(defaultCircuitBreakerMinRequests))
 
 	rlEnabled := normalizeBool(os.Getenv("RATE_LIMIT_ENABLED"), defaultRateLimitEnabled)
-	rlRate := normalizeFloat(os.Getenv("RATE_LIMIT_RATE"), defaultRateLimitRate)
+	rlRate := normalizePositiveFloat(os.Getenv("RATE_LIMIT_RATE"), defaultRateLimitRate)
 	rlBurst := normalizePositiveInt(os.Getenv("RATE_LIMIT_BURST"), defaultRateLimitBurst)
 
 	fallbackEnabled := normalizeBool(os.Getenv("FALLBACK_ENABLED"), defaultFallbackEnabled)
@@ -216,6 +219,7 @@ func load(requireToken bool) (*Config, error) {
 		HTTPTimeout:        httpTimeout,
 		HTTPRetryAttempts:  uint(httpRetryAttempts),
 		HTTPRetryDelay:     httpRetryDelay,
+		HTTPRetryStrategy:  httpRetryStrategy,
 		HTTPRetryableCodes: httpRetryableCodes,
 
 		CircuitBreakerEnabled:     cbEnabled,
@@ -361,13 +365,36 @@ func normalizeRetryableCodes(raw string, fallback string) []uint32 {
 	return codes
 }
 
-func normalizeFloat(raw string, fallback float64) float64 {
+func normalizeRetryStrategy(raw string, fallback string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "exponential":
+		return "exponential"
+	case "constant", "":
+		return "constant"
+	default:
+		return fallback
+	}
+}
+
+func normalizeRatio(raw string, fallback float64) float64 {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fallback
 	}
 	var parsed float64
 	if _, err := fmt.Sscan(raw, &parsed); err != nil || parsed <= 0 || parsed > 1 {
+		return fallback
+	}
+	return parsed
+}
+
+func normalizePositiveFloat(raw string, fallback float64) float64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+	var parsed float64
+	if _, err := fmt.Sscan(raw, &parsed); err != nil || parsed <= 0 {
 		return fallback
 	}
 	return parsed

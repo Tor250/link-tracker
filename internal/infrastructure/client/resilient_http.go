@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/avast/retry-go/v4"
@@ -16,6 +17,7 @@ type ResilientHTTPConfig struct {
 	Timeout        time.Duration
 	RetryAttempts  uint
 	RetryDelay     time.Duration
+	RetryStrategy  string
 	RetryableCodes []uint32
 	CircuitBreaker CircuitBreakerConfig
 	RateLimit      RateLimitConfig
@@ -42,6 +44,8 @@ type ResilientHTTPClient struct {
 	rateLimiter *rate.Limiter
 }
 
+const circuitBreakerNameHTTP = "http"
+
 func NewResilientHTTPClient(config ResilientHTTPConfig) *ResilientHTTPClient {
 	client := &ResilientHTTPClient{
 		client: &http.Client{
@@ -52,7 +56,7 @@ func NewResilientHTTPClient(config ResilientHTTPConfig) *ResilientHTTPClient {
 
 	if config.CircuitBreaker.Enabled {
 		client.breaker = gobreaker.NewCircuitBreaker(gobreaker.Settings{
-			Name:        "http",
+			Name:        circuitBreakerNameHTTP,
 			Timeout:     config.CircuitBreaker.Timeout,
 			Interval:    config.CircuitBreaker.Interval,
 			ReadyToTrip: client.readyToTrip,
@@ -112,7 +116,7 @@ func (c *ResilientHTTPClient) doWithRetry(req *http.Request) (*http.Response, er
 	retryOpts := []retry.Option{
 		retry.Attempts(c.config.RetryAttempts),
 		retry.Delay(c.config.RetryDelay),
-		retry.DelayType(retry.FixedDelay),
+		retry.DelayType(resolveRetryDelayType(c.config.RetryStrategy)),
 		retry.LastErrorOnly(true),
 	}
 
@@ -120,7 +124,13 @@ func (c *ResilientHTTPClient) doWithRetry(req *http.Request) (*http.Response, er
 		ctx, cancel := context.WithTimeout(req.Context(), c.config.Timeout)
 		defer cancel()
 
-		r, err := http.DefaultClient.Do(req.WithContext(ctx))
+		attemptReq, cloneErr := cloneRequest(ctx, req)
+		if cloneErr != nil {
+			lastErr = fmt.Errorf("clone request: %w", cloneErr)
+			return lastErr
+		}
+
+		r, err := c.client.Do(attemptReq)
 		if err != nil {
 			lastErr = fmt.Errorf("http request: %w", err)
 			return lastErr
@@ -143,6 +153,25 @@ func (c *ResilientHTTPClient) doWithRetry(req *http.Request) (*http.Response, er
 	return resp, nil
 }
 
+func cloneRequest(ctx context.Context, req *http.Request) (*http.Request, error) {
+	clone := req.Clone(ctx)
+	if req.Body != nil && req.GetBody != nil {
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, fmt.Errorf("get body: %w", err)
+		}
+		clone.Body = body
+		return clone, nil
+	}
+	if req.Body != nil && req.GetBody == nil {
+		// Non-replayable body. Use the original body as best effort.
+		clone.Body = req.Body
+		return clone, nil
+	}
+	clone.Body = http.NoBody
+	return clone, nil
+}
+
 func (c *ResilientHTTPClient) isRetryableStatus(code int) bool {
 	for _, rc := range c.config.RetryableCodes {
 		if uint32(code) == rc {
@@ -150,4 +179,13 @@ func (c *ResilientHTTPClient) isRetryableStatus(code int) bool {
 		}
 	}
 	return false
+}
+
+func resolveRetryDelayType(strategy string) retry.DelayTypeFunc {
+	switch strings.ToLower(strings.TrimSpace(strategy)) {
+	case "exponential":
+		return retry.BackOffDelay
+	default:
+		return retry.FixedDelay
+	}
 }

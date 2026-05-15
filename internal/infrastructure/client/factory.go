@@ -1,7 +1,10 @@
 package client
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -51,18 +54,62 @@ func NewBotNotifier(cfg *config.Config) (domain.BotNotifier, func() error, error
 		}
 		return grpcClient, grpcClient.Close, nil
 	default:
-		httpClient := NewBotClient(cfg.BotURL, nil)
-		return httpClient, func() error { return nil }, nil
+		resilientHTTP := NewResilientHTTPClient(ResilientHTTPConfig{
+			Timeout:        cfg.HTTPTimeout,
+			RetryAttempts:  cfg.HTTPRetryAttempts,
+			RetryDelay:     cfg.HTTPRetryDelay,
+			RetryStrategy:  cfg.HTTPRetryStrategy,
+			RetryableCodes: cfg.HTTPRetryableCodes,
+			CircuitBreaker: CircuitBreakerConfig{
+				Enabled:     cfg.CircuitBreakerEnabled,
+				Timeout:     cfg.CircuitBreakerTimeout,
+				Interval:    cfg.CircuitBreakerInterval,
+				Threshold:   cfg.CircuitBreakerThreshold,
+				MinRequests: cfg.CircuitBreakerMinRequests,
+			},
+		})
+		primaryNotifier := NewBotClient(cfg.BotURL, resilientHTTP)
+
+		if !cfg.FallbackEnabled {
+			return primaryNotifier, func() error { return nil }, nil
+		}
+
+		kafkaProducer, err := kafkainfra.NewProducer(cfg)
+		if err != nil {
+			return nil, nil, fmt.Errorf("initialize fallback kafka producer: %w", err)
+		}
+
+		fallbackNotifier := &fallbackBotNotifier{
+			primary:   primaryNotifier,
+			secondary: kafkaProducer,
+		}
+		closeFn := func() error { return kafkaProducer.Close() }
+		return fallbackNotifier, closeFn, nil
 	}
 }
 
 // NewScrapperDataClients создаёт клиентов GitHub и StackOverflow на основе конфигурации.
 func NewScrapperDataClients(cfg *config.Config) (domain.GitHubClient, domain.StackOverflowClient) {
-	ghClient := NewGitHubClient(nil)
+	resilientHTTP := NewResilientHTTPClient(ResilientHTTPConfig{
+		Timeout:        cfg.HTTPTimeout,
+		RetryAttempts:  cfg.HTTPRetryAttempts,
+		RetryDelay:     cfg.HTTPRetryDelay,
+		RetryStrategy:  cfg.HTTPRetryStrategy,
+		RetryableCodes: cfg.HTTPRetryableCodes,
+		CircuitBreaker: CircuitBreakerConfig{
+			Enabled:     cfg.CircuitBreakerEnabled,
+			Timeout:     cfg.CircuitBreakerTimeout,
+			Interval:    cfg.CircuitBreakerInterval,
+			Threshold:   cfg.CircuitBreakerThreshold,
+			MinRequests: cfg.CircuitBreakerMinRequests,
+		},
+	})
+
+	ghClient := NewGitHubClient(resilientHTTP)
 	ghClient.SetBaseURL(cfg.GitHubBaseURL)
 	ghClient.SetToken(cfg.GitHubToken)
 
-	soClient := NewStackOverflowClient(nil)
+	soClient := NewStackOverflowClient(resilientHTTP)
 	soClient.SetBaseURL(cfg.StackOverflowBaseURL)
 
 	return ghClient, soClient
@@ -78,4 +125,26 @@ func NewValkeyClientFactory(cfg *config.Config) (*ValkeyClient, func() error, er
 		return nil, func() error { return nil }, fmt.Errorf("initialize valkey client: %w", err)
 	}
 	return client, client.Close, nil
+}
+
+type fallbackBotNotifier struct {
+	primary   domain.BotNotifier
+	secondary domain.BotNotifier
+}
+
+func (n *fallbackBotNotifier) Notify(ctx context.Context, update domain.LinkUpdate) error {
+	err := n.primary.Notify(ctx, update)
+	if err == nil {
+		return nil
+	}
+
+	slog.Warn("Primary notifier failed, fallback to Kafka",
+		slog.String("url", update.URL),
+		slog.Any("error", err))
+
+	fallbackErr := n.secondary.Notify(ctx, update)
+	if fallbackErr != nil {
+		return errors.Join(err, fallbackErr)
+	}
+	return nil
 }

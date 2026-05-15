@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"testing"
+	"time"
 
 	"link-tracker/internal/infrastructure/config"
 
@@ -97,4 +98,37 @@ func TestLoad_KafkaOverrides(t *testing.T) {
 	assert.Equal(t, "avro", cfg.KafkaMessageFormat)
 	assert.Equal(t, 7, cfg.KafkaMaxRetries)
 	assert.False(t, cfg.OutboxEnabled)
+}
+
+func TestLoad_ResilienceOverrides(t *testing.T) {
+	t.Setenv("APP_TELEGRAM_TOKEN", "token")
+	t.Setenv("HTTP_TIMEOUT_SECONDS", "7")
+	t.Setenv("HTTP_RETRY_ATTEMPTS", "4")
+	t.Setenv("HTTP_RETRY_DELAY_SECONDS", "2")
+	t.Setenv("HTTP_RETRY_STRATEGY", "exponential")
+	t.Setenv("HTTP_RETRYABLE_CODES", "500,504")
+	t.Setenv("CIRCUIT_BREAKER_THRESHOLD", "0.75")
+	t.Setenv("RATE_LIMIT_RATE", "25")
+	t.Setenv("RATE_LIMIT_BURST", "40")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, 7*time.Second, cfg.HTTPTimeout)
+	assert.Equal(t, uint(4), cfg.HTTPRetryAttempts)
+	assert.Equal(t, 2*time.Second, cfg.HTTPRetryDelay)
+	assert.Equal(t, "exponential", cfg.HTTPRetryStrategy)
+	assert.Equal(t, []uint32{500, 504}, cfg.HTTPRetryableCodes)
+	assert.InDelta(t, 0.75, cfg.CircuitBreakerThreshold, 0.000001)
+	assert.InDelta(t, 25.0, cfg.RateLimitRate, 0.000001)
+	assert.Equal(t, 40, cfg.RateLimitBurst)
+}
+
+func TestLoad_ResilienceRetryStrategyFallback(t *testing.T) {
+	t.Setenv("APP_TELEGRAM_TOKEN", "token")
+	t.Setenv("HTTP_RETRY_STRATEGY", "invalid")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "constant", cfg.HTTPRetryStrategy)
 }

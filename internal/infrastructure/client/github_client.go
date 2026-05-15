@@ -13,7 +13,7 @@ import (
 )
 
 type GitHubClient struct {
-	httpClient *http.Client
+	httpClient HTTPDoer
 	baseURL    string
 	token      string
 }
@@ -34,7 +34,7 @@ type gitHubIssueResponse struct {
 
 const maxPreviewLength = 200
 
-func NewGitHubClient(httpClient *http.Client) *GitHubClient {
+func NewGitHubClient(httpClient HTTPDoer) *GitHubClient {
 	if httpClient == nil {
 		httpClient = newHTTPClient()
 	}

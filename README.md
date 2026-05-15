@@ -1,4 +1,4 @@
-# LinkTracker (hw-6)
+# LinkTracker (hw-7)
 
 Scrapper и Bot поддерживают доставку уведомлений:
 - `kafka` (по умолчанию)
@@ -11,6 +11,9 @@ Scrapper и Bot поддерживают доставку уведомлений
 - Кэширование запросов GET /list через Valkey кластер
 - Per-user кэширование на основе заголовка Tg-Chat-Id
 - Инвалидация кэша при добавлении/удалении ссылок
+- Timeout/Retry/Circuit Breaker для исходящих HTTP-запросов
+- Rate Limiting для Scrapper API
+- Fallback отправки уведомлений HTTP -> Kafka
 
 ## 1. Запуск инфраструктуры
 
@@ -64,6 +67,24 @@ OUTBOX_BATCH_SIZE=100
 VALKEY_ENABLED=true
 VALKEY_ADDRS=localhost:6381,localhost:6382,localhost:6383
 VALKEY_TTL_SECONDS=300
+
+# Resilience patterns
+HTTP_TIMEOUT_SECONDS=10
+HTTP_RETRY_ATTEMPTS=3
+HTTP_RETRY_DELAY_SECONDS=1
+HTTP_RETRY_STRATEGY=constant
+HTTP_RETRYABLE_CODES=500,502,503,504
+
+CIRCUIT_BREAKER_ENABLED=true
+CIRCUIT_BREAKER_TIMEOUT_SECONDS=30
+CIRCUIT_BREAKER_INTERVAL_SECONDS=30
+CIRCUIT_BREAKER_THRESHOLD=0.5
+CIRCUIT_BREAKER_MIN_REQUESTS=10
+
+RATE_LIMIT_ENABLED=true
+RATE_LIMIT_RATE=10
+RATE_LIMIT_BURST=20
+FALLBACK_ENABLED=true
 ```
 
 ## 3. Запуск приложения
@@ -129,6 +150,12 @@ make test-valkey-e2e
 2. Использование кэша при повторных запросах
 3. Инвалидацию кэша при добавлении ссылки
 4. Работу с Valkey кластером через Testcontainers
+
+### Тесты resilience (hw-7)
+
+```bash
+go test ./internal/infrastructure/client ./internal/infrastructure/httpserver -count=1
+```
 
 ## 7. Нагрузочное тестирование
 

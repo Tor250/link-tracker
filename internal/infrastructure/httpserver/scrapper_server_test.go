@@ -81,7 +81,7 @@ func TestScrapperServer_AddLink_ReturnsJSON(t *testing.T) {
 		addFn: func(_ context.Context, chatID int64, linkURL string, tags []string) (domain.Link, error) {
 			return domain.Link{URL: linkURL, ChatID: chatID, Tags: tags}, nil
 		},
-	}, ":0")
+	}, ":0", httpserver.RateLimiterConfig{})
 
 	body := `{"link":"https://github.com/a/b","tags":["go"],"chatId":1}`
 	req := httptest.NewRequest(http.MethodPost, "/links", bytes.NewReader([]byte(body)))
@@ -105,7 +105,7 @@ func TestScrapperServer_RegisterChat_NotFound(t *testing.T) {
 		registerFn: func(_ context.Context, _ int64) error {
 			return domain.ErrChatNotFound
 		},
-	}, ":0")
+	}, ":0", httpserver.RateLimiterConfig{})
 
 	req := httptest.NewRequest(http.MethodPost, "/tg-chat/1", nil)
 	w := httptest.NewRecorder()
@@ -113,4 +113,62 @@ func TestScrapperServer_RegisterChat_NotFound(t *testing.T) {
 	srv.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestScrapperServer_RateLimitByIP(t *testing.T) {
+	t.Parallel()
+
+	srv := httpserver.NewScrapperServer(&mockScrapperAPI{
+		listAllFn: func(_ context.Context, _ int64) ([]domain.Link, error) {
+			return []domain.Link{}, nil
+		},
+		getCacheFn: func(_ context.Context, _ string, _ interface{}) error {
+			return assert.AnError
+		},
+	}, ":0", httpserver.RateLimiterConfig{
+		Enabled: true,
+		Rate:    1,
+		Burst:   1,
+	})
+
+	req1 := httptest.NewRequest(http.MethodGet, "/list?chatId=1", nil)
+	req1.RemoteAddr = "10.10.10.10:1234"
+	w1 := httptest.NewRecorder()
+	srv.ServeHTTP(w1, req1)
+	require.Equal(t, http.StatusOK, w1.Code)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/list?chatId=1", nil)
+	req2.RemoteAddr = "10.10.10.10:5678"
+	w2 := httptest.NewRecorder()
+	srv.ServeHTTP(w2, req2)
+	require.Equal(t, http.StatusTooManyRequests, w2.Code)
+}
+
+func TestScrapperServer_RateLimitDifferentIPs(t *testing.T) {
+	t.Parallel()
+
+	srv := httpserver.NewScrapperServer(&mockScrapperAPI{
+		listAllFn: func(_ context.Context, _ int64) ([]domain.Link, error) {
+			return []domain.Link{}, nil
+		},
+		getCacheFn: func(_ context.Context, _ string, _ interface{}) error {
+			return assert.AnError
+		},
+	}, ":0", httpserver.RateLimiterConfig{
+		Enabled: true,
+		Rate:    1,
+		Burst:   1,
+	})
+
+	req1 := httptest.NewRequest(http.MethodGet, "/list?chatId=1", nil)
+	req1.RemoteAddr = "10.10.10.10:1234"
+	w1 := httptest.NewRecorder()
+	srv.ServeHTTP(w1, req1)
+	require.Equal(t, http.StatusOK, w1.Code)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/list?chatId=1", nil)
+	req2.RemoteAddr = "10.10.10.11:1234"
+	w2 := httptest.NewRecorder()
+	srv.ServeHTTP(w2, req2)
+	require.Equal(t, http.StatusOK, w2.Code)
 }

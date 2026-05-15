@@ -134,6 +134,103 @@ func TestResilientHTTP_CircuitBreaker(t *testing.T) {
 	assert.Equal(t, startAttempts, atomic.LoadInt32(&attempts))
 }
 
+func TestResilientHTTP_CircuitBreaker_HalfOpenToClosed(t *testing.T) {
+	var attempts int32
+	var shouldFail int32 = 1
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&attempts, 1)
+		if atomic.LoadInt32(&shouldFail) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewResilientHTTPClient(ResilientHTTPConfig{
+		Timeout:        1 * time.Second,
+		RetryAttempts:  1,
+		RetryDelay:     5 * time.Millisecond,
+		RetryableCodes: []uint32{500, 502, 503, 504},
+		CircuitBreaker: CircuitBreakerConfig{
+			Enabled:     true,
+			Timeout:     60 * time.Millisecond,
+			Interval:    30 * time.Second,
+			Threshold:   1.0,
+			MinRequests: 1,
+		},
+	})
+
+	req1, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, err := client.Do(req1)
+	require.Error(t, err)
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts))
+
+	req2, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, err = client.Do(req2)
+	require.Error(t, err)
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts), "open state should short-circuit request")
+
+	time.Sleep(70 * time.Millisecond)
+	atomic.StoreInt32(&shouldFail, 0)
+
+	req3, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	resp, err := client.Do(req3)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	_ = resp.Body.Close()
+	require.Equal(t, int32(2), atomic.LoadInt32(&attempts))
+
+	req4, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	resp, err = client.Do(req4)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	_ = resp.Body.Close()
+	require.Equal(t, int32(3), atomic.LoadInt32(&attempts))
+}
+
+func TestResilientHTTP_CircuitBreaker_HalfOpenBackToOpen(t *testing.T) {
+	var attempts int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&attempts, 1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	client := NewResilientHTTPClient(ResilientHTTPConfig{
+		Timeout:        1 * time.Second,
+		RetryAttempts:  1,
+		RetryDelay:     5 * time.Millisecond,
+		RetryableCodes: []uint32{500, 502, 503, 504},
+		CircuitBreaker: CircuitBreakerConfig{
+			Enabled:     true,
+			Timeout:     60 * time.Millisecond,
+			Interval:    30 * time.Second,
+			Threshold:   1.0,
+			MinRequests: 1,
+		},
+	})
+
+	req1, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, err := client.Do(req1)
+	require.Error(t, err)
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts))
+
+	time.Sleep(70 * time.Millisecond)
+
+	req2, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, err = client.Do(req2)
+	require.Error(t, err)
+	require.Equal(t, int32(2), atomic.LoadInt32(&attempts), "half-open probe should hit server once")
+
+	req3, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, err = client.Do(req3)
+	require.Error(t, err)
+	require.Equal(t, int32(2), atomic.LoadInt32(&attempts), "state should be OPEN again after failed probe")
+}
+
 func TestResilientHTTP_RateLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -181,6 +278,7 @@ func TestResilientHTTP_RetryInterval(t *testing.T) {
 		Timeout:        1 * time.Second,
 		RetryAttempts:  3,
 		RetryDelay:     delay,
+		RetryStrategy:  "constant",
 		RetryableCodes: []uint32{500, 502, 503, 504},
 	})
 
@@ -193,4 +291,33 @@ func TestResilientHTTP_RetryInterval(t *testing.T) {
 		interval := attempts[i].Sub(attempts[i-1])
 		assert.GreaterOrEqual(t, interval, delay-time.Millisecond*20, "interval %d should be >= %v", i, delay)
 	}
+}
+
+func TestResilientHTTP_ExponentialBackoff(t *testing.T) {
+	var attempts []time.Time
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts = append(attempts, time.Now())
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	baseDelay := 40 * time.Millisecond
+	client := NewResilientHTTPClient(ResilientHTTPConfig{
+		Timeout:        1 * time.Second,
+		RetryAttempts:  4,
+		RetryDelay:     baseDelay,
+		RetryStrategy:  "exponential",
+		RetryableCodes: []uint32{500},
+	})
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	_, _ = client.Do(req)
+
+	require.GreaterOrEqual(t, len(attempts), 3)
+	first := attempts[1].Sub(attempts[0])
+	second := attempts[2].Sub(attempts[1])
+
+	assert.GreaterOrEqual(t, first, baseDelay-time.Millisecond*20)
+	assert.GreaterOrEqual(t, second, first+time.Millisecond*10)
 }
