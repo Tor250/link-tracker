@@ -104,6 +104,8 @@ func startScrapperContainer(ctx context.Context, t *testing.T, networkName, data
 			"ACCESS_TYPE":        "sql",
 			"SCRAPPER_HTTP_ADDR": ":8080",
 			"SCRAPPER_GRPC_ADDR": ":8090",
+			"BOT_TRANSPORT":      "http",
+			"VALKEY_ENABLED":     "false",
 		},
 		ExposedPorts: []string{"8080/tcp"},
 		Networks:     []string{networkName},

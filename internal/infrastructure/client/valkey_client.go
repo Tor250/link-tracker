@@ -38,6 +38,7 @@ func (v *ValkeyClient) Set(ctx context.Context, key string, value interface{}) e
 	if setErr := v.client.Set(ctx, key, data, v.ttl).Err(); setErr != nil {
 		return fmt.Errorf("failed to set value: %w", setErr)
 	}
+	v.localCache.Store(key, data)
 	return nil
 }
 
@@ -66,6 +67,7 @@ func (v *ValkeyClient) Delete(ctx context.Context, key string) error {
 	if err := v.client.Del(ctx, key).Err(); err != nil {
 		return fmt.Errorf("failed to delete value: %w", err)
 	}
+	v.localCache.Delete(key)
 	return nil
 }
 
