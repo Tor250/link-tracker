@@ -1,15 +1,12 @@
-# LinkTracker (hw-7)
+# LinkTracker (hw-8)
 
-## 1. Подготовка
+## 1. Подготовка инфраструктуры
 
 ```bash
 make infra-up
 ```
 
-Поднимается:
-- PostgreSQL
-- Kafka-кластер (3 брокера) + Schema Registry + Kafka UI
-- Valkey-кластер (3 ноды)
+Поднимаются PostgreSQL, Kafka-кластер (3 брокера), Schema Registry, Kafka UI и Valkey-кластер (3 ноды).
 
 ## 2. Конфигурация
 
@@ -38,6 +35,18 @@ KAFKA_SCHEMA_REGISTRY_URL=http://localhost:8085
 KAFKA_MAX_RETRIES=3
 KAFKA_RETRY_BACKOFF_SECONDS=2
 
+AI_KAFKA_INPUT_TOPIC=link.raw-updates
+AI_KAFKA_OUTPUT_TOPIC=link.processed-updates
+AI_KAFKA_GROUP_ID=link-tracker-agent
+AI_FILTER_STOP_WORDS=spam,ads,promo
+AI_FILTER_EXCLUDED_AUTHORS=bot-user
+AI_FILTER_MIN_LENGTH=20
+AI_SUMMARY_THRESHOLD=500
+AI_SUMMARIZER_MODE=stub
+AI_SUMMARIZER_URL=
+AI_SUMMARIZER_TOKEN=
+AI_SUMMARIZER_TIMEOUT_SECONDS=10
+
 OUTBOX_ENABLED=true
 OUTBOX_POLL_INTERVAL_SECONDS=2
 OUTBOX_BATCH_SIZE=100
@@ -65,14 +74,19 @@ RATE_LIMIT_BURST=20
 FALLBACK_ENABLED=true
 ```
 
-## 3. Сборка и запуск
+## 3. Запуск сервисов
 
 ```bash
 export $(cat .env | xargs)
 make build
 ./bin/scrapper
+./bin/agent
 ./bin/bot
 ```
+
+Для цепочки `Scrapper -> Agent -> Bot`:
+- для `scrapper` используйте `KAFKA_TOPIC=link.raw-updates`
+- для `bot` используйте `KAFKA_TOPIC=link.processed-updates`
 
 ## 4. Тесты
 
@@ -80,30 +94,17 @@ make build
 make test
 make test-integration-db
 make test-integration-app
-make test-integration
 make test-kafka-e2e
+make test-agent-e2e
 make test-valkey-e2e
-go test ./internal/infrastructure/client ./internal/infrastructure/httpserver -count=1
 ```
 
-## 5. Нагрузочные тесты (hw-6)
-
-Базовый запуск:
+## 5. Нагрузочные тесты (Valkey)
 
 ```bash
 make load-test
-```
-
-Сценарии:
-
-```bash
-# 1) перезапустить scrapper с VALKEY_ENABLED=false
 make load-test-no-cache
-
-# 2) перезапустить scrapper с VALKEY_ENABLED=true и VALKEY_CLIENT_CACHE_ENABLED=false
 make load-test-valkey
-
-# 3) перезапустить scrapper с VALKEY_ENABLED=true и VALKEY_CLIENT_CACHE_ENABLED=true
 make load-test-client-cache
 ```
 

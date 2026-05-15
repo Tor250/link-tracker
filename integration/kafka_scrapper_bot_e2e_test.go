@@ -16,9 +16,9 @@ import (
 	"link-tracker/internal/infrastructure/config"
 	kafkainfra "link-tracker/internal/infrastructure/kafka"
 
+	kgo "github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	kgo "github.com/segmentio/kafka-go"
 	tcKafka "github.com/testcontainers/testcontainers-go/modules/kafka"
 )
 
@@ -91,7 +91,7 @@ func TestScrapperToKafkaToBot_Integration(t *testing.T) {
 
 	select {
 	case message := <-sender.messages:
-		assert.Equal(t, "101:Обновление: https://github.com/example/repo", message)
+		assert.Equal(t, "101:Обновление: Update detected", message)
 	case <-time.After(15 * time.Second):
 		t.Fatal("did not receive bot message from Kafka")
 	}

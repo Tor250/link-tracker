@@ -38,6 +38,19 @@ type Config struct {
 	KafkaSchemaRegistryURL string
 	KafkaMaxRetries        int
 	KafkaRetryBackoff      time.Duration
+	AIKafkaInputTopic      string
+	AIKafkaOutputTopic     string
+	AIKafkaGroupID         string
+
+	AIStopWords       []string
+	AIExcludedAuthors []string
+	AIMinLength       int
+
+	AISummaryThreshold  int
+	AISummarizerMode    string
+	AISummarizerURL     string
+	AISummarizerToken   string
+	AISummarizerTimeout time.Duration
 
 	OutboxEnabled      bool
 	OutboxPollInterval time.Duration
@@ -92,6 +105,15 @@ const (
 	defaultSchemaRegistry           = "http://localhost:8085"
 	defaultKafkaMaxRetries          = 3
 	defaultKafkaBackoff             = 2 * time.Second
+	defaultAIKafkaInputTopic        = "link.raw-updates"
+	defaultAIKafkaOutputTopic       = "link.processed-updates"
+	defaultAIKafkaGroupID           = "link-tracker-agent"
+	defaultAIStopWords              = "spam,ads,promo"
+	defaultAIExcludedAuthors        = "bot-user"
+	defaultAIMinLength              = 20
+	defaultAISummaryThreshold       = 500
+	defaultAISummarizerMode         = "stub"
+	defaultAISummarizerTimeout      = 10 * time.Second
 	defaultOutboxEnabled            = true
 	defaultOutboxPoll               = 2 * time.Second
 	defaultOutboxBatchSize          = 100
@@ -135,6 +157,11 @@ func LoadScrapper() (*Config, error) {
 	return load(false)
 }
 
+// LoadAgent загружает конфигурацию для AI Agent без требования Telegram-токена.
+func LoadAgent() (*Config, error) {
+	return load(false)
+}
+
 func load(requireToken bool) (*Config, error) {
 	token := strings.TrimSpace(os.Getenv("APP_TELEGRAM_TOKEN"))
 	if requireToken && token == "" {
@@ -161,6 +188,7 @@ func load(requireToken bool) (*Config, error) {
 	checkWorkers := normalizePositiveInt(os.Getenv("SCRAPPER_WORKERS"), defaultCheckWorkers)
 	checkInterval := normalizeDurationSeconds(os.Getenv("SCRAPPER_INTERVAL_SECONDS"), defaultCheckInterval)
 	kafkaBackoff := normalizeDurationSeconds(os.Getenv("KAFKA_RETRY_BACKOFF_SECONDS"), defaultKafkaBackoff)
+	aiSummarizerTimeout := normalizeDurationSeconds(os.Getenv("AI_SUMMARIZER_TIMEOUT_SECONDS"), defaultAISummarizerTimeout)
 	outboxPoll := normalizeDurationSeconds(os.Getenv("OUTBOX_POLL_INTERVAL_SECONDS"), defaultOutboxPoll)
 	outboxEnabled := normalizeBool(os.Getenv("OUTBOX_ENABLED"), defaultOutboxEnabled)
 	valkeyTTL := normalizeDurationSeconds(os.Getenv("VALKEY_TTL_SECONDS"), defaultValkeyTTL)
@@ -215,6 +243,17 @@ func load(requireToken bool) (*Config, error) {
 		KafkaSchemaRegistryURL:   envOrDefault("KAFKA_SCHEMA_REGISTRY_URL", defaultSchemaRegistry),
 		KafkaMaxRetries:          normalizePositiveInt(os.Getenv("KAFKA_MAX_RETRIES"), defaultKafkaMaxRetries),
 		KafkaRetryBackoff:        kafkaBackoff,
+		AIKafkaInputTopic:        envOrDefault("AI_KAFKA_INPUT_TOPIC", defaultAIKafkaInputTopic),
+		AIKafkaOutputTopic:       envOrDefault("AI_KAFKA_OUTPUT_TOPIC", defaultAIKafkaOutputTopic),
+		AIKafkaGroupID:           envOrDefault("AI_KAFKA_GROUP_ID", defaultAIKafkaGroupID),
+		AIStopWords:              normalizeCSV(envOrDefault("AI_FILTER_STOP_WORDS", defaultAIStopWords)),
+		AIExcludedAuthors:        normalizeCSV(envOrDefault("AI_FILTER_EXCLUDED_AUTHORS", defaultAIExcludedAuthors)),
+		AIMinLength:              normalizePositiveInt(os.Getenv("AI_FILTER_MIN_LENGTH"), defaultAIMinLength),
+		AISummaryThreshold:       normalizePositiveInt(os.Getenv("AI_SUMMARY_THRESHOLD"), defaultAISummaryThreshold),
+		AISummarizerMode:         normalizeAISummarizerMode(os.Getenv("AI_SUMMARIZER_MODE")),
+		AISummarizerURL:          strings.TrimSpace(os.Getenv("AI_SUMMARIZER_URL")),
+		AISummarizerToken:        strings.TrimSpace(os.Getenv("AI_SUMMARIZER_TOKEN")),
+		AISummarizerTimeout:      aiSummarizerTimeout,
 		OutboxEnabled:            outboxEnabled,
 		OutboxPollInterval:       outboxPoll,
 		OutboxBatchSize:          normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
@@ -289,6 +328,15 @@ func normalizeMessageFormat(raw string) string {
 	}
 }
 
+func normalizeAISummarizerMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "api":
+		return "api"
+	default:
+		return defaultAISummarizerMode
+	}
+}
+
 func normalizeBrokers(raw string) []string {
 	parts := strings.Split(raw, ",")
 	brokers := make([]string, 0, len(parts))
@@ -303,6 +351,19 @@ func normalizeBrokers(raw string) []string {
 		return []string{"localhost:9092"}
 	}
 	return brokers
+}
+
+func normalizeCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	values := make([]string, 0, len(parts))
+	for _, part := range parts {
+		value := strings.TrimSpace(part)
+		if value == "" {
+			continue
+		}
+		values = append(values, value)
+	}
+	return values
 }
 
 func normalizePositiveInt(raw string, fallback int) int {

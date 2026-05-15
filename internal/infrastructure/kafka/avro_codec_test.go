@@ -44,7 +44,9 @@ func TestAvroCodec_EncodeDecode(t *testing.T) {
 		ID:          77,
 		URL:         "https://github.com/example/repo",
 		Description: "updated",
+		Author:      "alice",
 		TgChatIDs:   []int64{1, 2},
+		Priority:    "HIGH",
 	}
 	payload, err := codec.Encode(update)
 	require.NoError(t, err)

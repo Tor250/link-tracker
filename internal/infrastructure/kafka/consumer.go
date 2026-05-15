@@ -164,8 +164,19 @@ func (c *Consumer) processMessage(ctx context.Context, message kgo.Message) erro
 }
 
 func (c *Consumer) processUpdate(update domain.LinkUpdate) error {
+	messageText := strings.TrimSpace(update.Description)
+	if messageText == "" {
+		messageText = strings.TrimSpace(update.URL)
+	}
+	if messageText == "" {
+		return errors.New("message text is required")
+	}
+	if priority := strings.TrimSpace(update.Priority); priority != "" {
+		messageText = fmt.Sprintf("[%s] %s", priority, messageText)
+	}
+
 	for _, chatID := range update.TgChatIDs {
-		if err := c.sender.SendMessage(chatID, fmt.Sprintf("Обновление: %s", update.URL), 0); err != nil {
+		if err := c.sender.SendMessage(chatID, fmt.Sprintf("Обновление: %s", messageText), 0); err != nil {
 			return fmt.Errorf("send message to chat %d: %w", chatID, err)
 		}
 	}
@@ -206,8 +217,8 @@ func (c *Consumer) writeDLQ(ctx context.Context, source kgo.Message, reason stri
 }
 
 func validateUpdate(update domain.LinkUpdate) error {
-	if strings.TrimSpace(update.URL) == "" {
-		return errors.New("url is required")
+	if strings.TrimSpace(update.URL) == "" && strings.TrimSpace(update.Description) == "" {
+		return errors.New("url or description is required")
 	}
 	if len(update.TgChatIDs) == 0 {
 		return errors.New("tgChatIds are required")

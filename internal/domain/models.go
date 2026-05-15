@@ -19,5 +19,7 @@ type LinkUpdate struct {
 	ID          int64   `json:"id"`
 	URL         string  `json:"url"`
 	Description string  `json:"description"`
+	Author      string  `json:"author"`
 	TgChatIDs   []int64 `json:"tgChatIds"`
+	Priority    string  `json:"priority"`
 }

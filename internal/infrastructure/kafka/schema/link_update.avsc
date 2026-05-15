@@ -19,12 +19,24 @@
       "doc": "Описание изменений"
     },
     {
+      "name": "author",
+      "type": "string",
+      "default": "",
+      "doc": "Автор обновления"
+    },
+    {
       "name": "tgChatIds",
       "type": {
         "type": "array",
         "items": "long"
       },
       "doc": "ИД чатов"
+    },
+    {
+      "name": "priority",
+      "type": "string",
+      "default": "",
+      "doc": "Приоритет сообщения"
     }
   ]
 }

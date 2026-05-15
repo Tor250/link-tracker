@@ -17,6 +17,7 @@ help:
 	@echo "  \033[36mmake test-integration-app\033[0m - Run Bot<->Scrapper HTTP integration test"
 	@echo "  \033[36mmake test-integration\033[0m - Run integration tests from ./integration/..."
 	@echo "  \033[36mmake test-kafka-e2e\033[0m - Run Scrapper -> Kafka -> Bot integration test"
+	@echo "  \033[36mmake test-agent-e2e\033[0m - Run Scrapper -> Agent -> Bot Kafka integration test"
 	@echo "  \033[36mmake test-valkey-e2e\033[0m - Run Scrapper GET /list caching integration test"
 	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka stack for local run"
 	@echo "  \033[36mmake load-test\033[0m - Run load test (use LOADTEST_ARGS for custom flags)"
@@ -62,6 +63,10 @@ test-integration-app:
 .PHONY: test-kafka-e2e
 test-kafka-e2e:
 	@go test -tags=integration -v -count=1 ./integration -run TestScrapperToKafkaToBot_Integration
+
+.PHONY: test-agent-e2e
+test-agent-e2e:
+	@go test -tags=integration -v -count=1 ./integration -run TestAIAgentPipeline_KafkaIntegration
 
 .PHONY: test-valkey-e2e
 test-valkey-e2e:

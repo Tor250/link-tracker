@@ -54,6 +54,14 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, "link-tracker-bot", cfg.KafkaGroupID)
 	assert.Equal(t, "http://localhost:8085", cfg.KafkaSchemaRegistryURL)
 	assert.Equal(t, 3, cfg.KafkaMaxRetries)
+	assert.Equal(t, "link.raw-updates", cfg.AIKafkaInputTopic)
+	assert.Equal(t, "link.processed-updates", cfg.AIKafkaOutputTopic)
+	assert.Equal(t, "link-tracker-agent", cfg.AIKafkaGroupID)
+	assert.Equal(t, []string{"spam", "ads", "promo"}, cfg.AIStopWords)
+	assert.Equal(t, []string{"bot-user"}, cfg.AIExcludedAuthors)
+	assert.Equal(t, 20, cfg.AIMinLength)
+	assert.Equal(t, 500, cfg.AISummaryThreshold)
+	assert.Equal(t, "stub", cfg.AISummarizerMode)
 	assert.True(t, cfg.OutboxEnabled)
 	assert.Equal(t, 100, cfg.CheckBatchSize)
 	assert.Equal(t, 4, cfg.CheckWorkers)
@@ -66,6 +74,13 @@ func TestLoadScrapper_WithoutToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cfg.TelegramToken)
 	assert.Equal(t, "postgres://example:example@localhost:5432/test?sslmode=disable", cfg.DatabaseURL)
+}
+
+func TestLoadAgent_WithoutToken(t *testing.T) {
+	cfg, err := config.LoadAgent()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.TelegramToken)
+	assert.Equal(t, "stub", cfg.AISummarizerMode)
 }
 
 func TestLoadScrapper_BatchSizeNormalization(t *testing.T) {

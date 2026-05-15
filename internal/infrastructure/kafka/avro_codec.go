@@ -56,7 +56,9 @@ func (c *AvroCodec) Encode(update domain.LinkUpdate) ([]byte, error) {
 		"id":          update.ID,
 		"url":         update.URL,
 		"description": update.Description,
+		"author":      update.Author,
 		"tgChatIds":   toAvroInt64Array(update.TgChatIDs),
+		"priority":    update.Priority,
 	}
 	encoded, err := codec.BinaryFromNative(nil, native)
 	if err != nil {
@@ -97,7 +99,9 @@ func (c *AvroCodec) Decode(payload []byte) (domain.LinkUpdate, error) {
 		ID:          asInt64(row["id"]),
 		URL:         asString(row["url"]),
 		Description: asString(row["description"]),
+		Author:      asString(row["author"]),
 		TgChatIDs:   asInt64Slice(row["tgChatIds"]),
+		Priority:    asString(row["priority"]),
 	}
 	return update, nil
 }
