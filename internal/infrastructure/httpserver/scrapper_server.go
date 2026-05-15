@@ -102,7 +102,7 @@ func (s *ScrapperServer) HandleRegisterChat(w http.ResponseWriter, r *http.Reque
 		writeScrapperError(w, err, "register chat")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOK})
 }
 
 func (s *ScrapperServer) HandleUnregisterChat(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (s *ScrapperServer) HandleUnregisterChat(w http.ResponseWriter, r *http.Req
 		writeScrapperError(w, err, "unregister chat")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOK})
 }
 
 func (s *ScrapperServer) HandleAddLink(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +160,7 @@ func (s *ScrapperServer) HandleRemoveLink(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOk})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOK})
 }
 
 func (s *ScrapperServer) HandleListLinks(w http.ResponseWriter, r *http.Request) {

@@ -217,7 +217,7 @@ func (r *LinkRepo) insertOutboxInTx(ctx context.Context, tx *sql.Tx, update doma
 
 func (r *LinkRepo) upsertSubscription(ctx context.Context, tx *sql.Tx, chatID, linkID int64, updatedAt time.Time) error {
 	query, args, buildErr := builder.Insert("subscriptions").Columns(chatIDColumn, linkIDColumn, "updated_at").Values(chatID, linkID, updatedAt).
-		Suffix("ON CONFLICT (chat_id, link_id) DO UPDATE SET updated_at = EXCLUDED.updated_at").ToSql()
+		Suffix("ON CONFLICT (" + chatIDColumn + ", " + linkIDColumn + ") DO UPDATE SET updated_at = EXCLUDED.updated_at").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build subscription upsert: %w", buildErr)
 	}
