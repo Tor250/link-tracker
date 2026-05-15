@@ -20,7 +20,7 @@ func NewChatRepo(db *sql.DB) *ChatRepo {
 
 func (r *ChatRepo) Add(ctx context.Context, chatID int64) error {
 	query, args, buildErr := builder.Insert("users").Columns(chatIDColumn, "username", "updated_at").Values(chatID, "", time.Now().UTC()).
-		Suffix("ON CONFLICT (chat_id) DO UPDATE SET username = CASE WHEN users.username = '' THEN EXCLUDED.username ELSE users.username END, updated_at = NOW()").ToSql()
+		Suffix("ON CONFLICT (" + chatIDColumn + ") DO UPDATE SET username = CASE WHEN users.username = '' THEN EXCLUDED.username ELSE users.username END, updated_at = NOW()").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build chat upsert: %w", buildErr)
 	}

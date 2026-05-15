@@ -20,7 +20,7 @@ func NewUserRepo(db *sql.DB) *UserRepo {
 
 func (r *UserRepo) Upsert(ctx context.Context, user *domain.User) error {
 	query, args, buildErr := builder.Insert("users").Columns(chatIDColumn, "username", "updated_at").Values(user.ID, user.Username, time.Now().UTC()).
-		Suffix("ON CONFLICT (chat_id) DO UPDATE SET username = CASE WHEN EXCLUDED.username = '' THEN users.username ELSE EXCLUDED.username END, updated_at = NOW()").ToSql()
+		Suffix("ON CONFLICT (" + chatIDColumn + ") DO UPDATE SET username = CASE WHEN EXCLUDED.username = '' THEN users.username ELSE EXCLUDED.username END, updated_at = NOW()").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build user upsert: %w", buildErr)
 	}

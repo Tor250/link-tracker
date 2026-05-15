@@ -11,6 +11,11 @@ import (
 	"link-tracker/internal/domain"
 )
 
+const (
+	statusField = "status"
+	statusOK    = "ok"
+)
+
 type TelegramSender interface {
 	SendMessage(chatID int64, text string, replyTo int) error
 }
@@ -31,11 +36,6 @@ func NewServer(sender TelegramSender, addr string) *Server {
 	mux.HandleFunc("/updates", s.HandleUpdates)
 	return s
 }
-
-const (
-	statusField = "status"
-	statusOk    = "ok"
-)
 
 func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -62,7 +62,7 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 				slog.Any("error", err))
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOk})
+	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOK})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
