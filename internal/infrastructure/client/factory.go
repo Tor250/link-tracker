@@ -73,7 +73,7 @@ func NewValkeyClientFactory(cfg *config.Config) (*ValkeyClient, func() error, er
 	if !cfg.ValkeyEnabled {
 		return nil, func() error { return nil }, nil
 	}
-	client, err := NewValkeyClient(cfg.ValkeyAddrs, cfg.ValkeyTTL)
+	client, err := NewValkeyClient(cfg.ValkeyAddrs, cfg.ValkeyTTL, cfg.ValkeyClientCacheEnabled)
 	if err != nil {
 		return nil, func() error { return nil }, fmt.Errorf("initialize valkey client: %w", err)
 	}

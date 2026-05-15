@@ -9,25 +9,47 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/push"
 )
 
+const listCachePrefix = "list:chat:"
+const minInvalidateNotificationLength = 2
+
 type ValkeyClient struct {
-	client     *redis.ClusterClient
-	ttl        time.Duration
-	localCache sync.Map
+	client             *redis.ClusterClient
+	ttl                time.Duration
+	clientCacheEnabled bool
+	localCache         sync.Map
 }
 
-func NewValkeyClient(addrs []string, ttl time.Duration) (*ValkeyClient, error) {
-	rdb := redis.NewClusterClient(&redis.ClusterOptions{
+func NewValkeyClient(addrs []string, ttl time.Duration, clientCacheEnabled bool) (*ValkeyClient, error) {
+	valkeyClient := &ValkeyClient{
+		ttl:                ttl,
+		clientCacheEnabled: clientCacheEnabled,
+	}
+
+	clusterOptions := &redis.ClusterOptions{
 		Addrs: addrs,
-	})
+	}
+	if clientCacheEnabled {
+		pushProcessor := push.NewProcessor()
+		if err := pushProcessor.RegisterHandler("invalidate", invalidateHandler{cache: valkeyClient}, false); err != nil {
+			return nil, fmt.Errorf("register invalidate push handler: %w", err)
+		}
+		clusterOptions.Protocol = 3
+		clusterOptions.PushNotificationProcessor = pushProcessor
+		clusterOptions.OnConnect = func(ctx context.Context, cn *redis.Conn) error {
+			return enableTracking(ctx, cn)
+		}
+	}
+
+	rdb := redis.NewClusterClient(clusterOptions)
 	if err := rdb.Ping(context.Background()).Err(); err != nil {
+		_ = rdb.Close()
 		return nil, fmt.Errorf("ping valkey cluster: %w", err)
 	}
-	return &ValkeyClient{
-		client: rdb,
-		ttl:    ttl,
-	}, nil
+	valkeyClient.client = rdb
+	return valkeyClient, nil
 }
 
 func (v *ValkeyClient) Set(ctx context.Context, key string, value interface{}) error {
@@ -38,15 +60,19 @@ func (v *ValkeyClient) Set(ctx context.Context, key string, value interface{}) e
 	if setErr := v.client.Set(ctx, key, data, v.ttl).Err(); setErr != nil {
 		return fmt.Errorf("failed to set value: %w", setErr)
 	}
-	v.localCache.Store(key, data)
+	if v.clientCacheEnabled {
+		v.localCache.Store(key, data)
+	}
 	return nil
 }
 
 func (v *ValkeyClient) Get(ctx context.Context, key string, dest interface{}) error {
-	if val, ok := v.localCache.Load(key); ok {
-		rawData, _ := val.([]byte)
-		if unmarshalErr := json.Unmarshal(rawData, dest); unmarshalErr == nil {
-			return nil
+	if v.clientCacheEnabled {
+		if val, ok := v.localCache.Load(key); ok {
+			rawData, _ := val.([]byte)
+			if unmarshalErr := json.Unmarshal(rawData, dest); unmarshalErr == nil {
+				return nil
+			}
 		}
 	}
 	data, err := v.client.Get(ctx, key).Result()
@@ -56,7 +82,9 @@ func (v *ValkeyClient) Get(ctx context.Context, key string, dest interface{}) er
 		}
 		return fmt.Errorf("failed to get value: %w", err)
 	}
-	v.localCache.Store(key, []byte(data))
+	if v.clientCacheEnabled {
+		v.localCache.Store(key, []byte(data))
+	}
 	if unmarshalErr := json.Unmarshal([]byte(data), dest); unmarshalErr != nil {
 		return fmt.Errorf("failed to unmarshal value: %w", unmarshalErr)
 	}
@@ -67,24 +95,102 @@ func (v *ValkeyClient) Delete(ctx context.Context, key string) error {
 	if err := v.client.Del(ctx, key).Err(); err != nil {
 		return fmt.Errorf("failed to delete value: %w", err)
 	}
-	v.localCache.Delete(key)
+	if v.clientCacheEnabled {
+		v.localCache.Delete(key)
+	}
 	return nil
 }
 
 func (v *ValkeyClient) EnableClientCaching(ctx context.Context) error {
-	pubsub := v.client.Subscribe(ctx, "__redis_cache__")
-	go func() {
-		ch := pubsub.Channel()
-		for msg := range ch {
-			v.localCache.Delete(msg.Payload)
-		}
-	}()
+	if !v.clientCacheEnabled {
+		return nil
+	}
+	if v.client == nil {
+		return errors.New("valkey client is not initialized")
+	}
+	if err := v.client.ForEachShard(ctx, func(ctx context.Context, shard *redis.Client) error {
+		return enableTracking(ctx, shard)
+	}); err != nil {
+		return fmt.Errorf("enable client-side caching: %w", err)
+	}
 	return nil
 }
 
 func (v *ValkeyClient) Close() error {
 	if err := v.client.Close(); err != nil {
 		return fmt.Errorf("failed to close client: %w", err)
+	}
+	return nil
+}
+
+type invalidateHandler struct {
+	cache *ValkeyClient
+}
+
+func (h invalidateHandler) HandlePushNotification(_ context.Context, _ push.NotificationHandlerContext, notification []interface{}) error {
+	if h.cache == nil {
+		return nil
+	}
+	keys, flushAll := extractInvalidatedKeys(notification)
+	if flushAll {
+		h.cache.localCache.Clear()
+		return nil
+	}
+	for _, key := range keys {
+		h.cache.localCache.Delete(key)
+	}
+	return nil
+}
+
+func extractInvalidatedKeys(notification []interface{}) ([]string, bool) {
+	if len(notification) < minInvalidateNotificationLength {
+		return nil, false
+	}
+	payload := notification[1]
+	if payload == nil {
+		return nil, true
+	}
+
+	switch data := payload.(type) {
+	case []interface{}:
+		keys := make([]string, 0, len(data))
+		for _, item := range data {
+			if key, ok := toInvalidationKey(item); ok {
+				keys = append(keys, key)
+			}
+		}
+		return keys, false
+	case []string:
+		return append([]string(nil), data...), false
+	default:
+		if key, ok := toInvalidationKey(data); ok {
+			return []string{key}, false
+		}
+	}
+	return nil, false
+}
+
+func toInvalidationKey(value interface{}) (string, bool) {
+	switch v := value.(type) {
+	case string:
+		return v, true
+	case []byte:
+		return string(v), true
+	default:
+		return "", false
+	}
+}
+
+type trackingTarget interface {
+	Do(ctx context.Context, args ...interface{}) *redis.Cmd
+}
+
+func enableTracking(ctx context.Context, target trackingTarget) error {
+	if target == nil {
+		return errors.New("tracking target is nil")
+	}
+	if err := target.Do(ctx, "CLIENT", "TRACKING", "ON", "BCAST", "PREFIX", listCachePrefix, "NOLOOP").Err(); err != nil {
+		return fmt.Errorf("enable CLIENT TRACKING: %w", err)
 	}
 	return nil
 }
