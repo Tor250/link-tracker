@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	// Регистрируем драйвер pgx для database/sql в тестовых хелперах.
@@ -19,6 +20,8 @@ const (
 	dbUser           = "postgres"
 	dbPassword       = "postgres"
 	startupWait      = 120 * time.Second
+	startRetryWait   = 2 * time.Second
+	startMaxAttempts = 3
 	pingTimeout      = 30 * time.Second
 	retryPingTimeout = 2 * time.Second
 	retryPingDelay   = 250 * time.Millisecond
@@ -29,6 +32,10 @@ func postgresImageRef() string {
 		return image
 	}
 	return postgresImage
+}
+
+func postgresAlwaysPull() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("POSTGRES_ALWAYS_PULL")), "true")
 }
 
 func Start(ctx context.Context) (dsn string, cleanup func(context.Context) error, err error) {
@@ -85,7 +92,7 @@ func startContainer(ctx context.Context, networks []string, aliases map[string][
 	req := testcontainers.ContainerRequest{
 		Image:           postgresImageRef(),
 		ExposedPorts:    []string{"5432/tcp"},
-		AlwaysPullImage: true,
+		AlwaysPullImage: postgresAlwaysPull(),
 		Env: map[string]string{
 			"POSTGRES_DB":       dbName,
 			"POSTGRES_USER":     dbUser,
@@ -101,12 +108,24 @@ func startContainer(ctx context.Context, networks []string, aliases map[string][
 		req.NetworkAliases = aliases
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
-	if err != nil {
-		return nil, "", "", fmt.Errorf("start postgres container: %w", err)
+	var container testcontainers.Container
+	var err error
+	for attempt := 1; attempt <= startMaxAttempts; attempt++ {
+		container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+			ContainerRequest: req,
+			Started:          true,
+		})
+		if err == nil {
+			break
+		}
+		if attempt == startMaxAttempts {
+			return nil, "", "", fmt.Errorf("start postgres container after %d attempts: %w", startMaxAttempts, err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, "", "", fmt.Errorf("start postgres container canceled: %w", ctx.Err())
+		case <-time.After(startRetryWait):
+		}
 	}
 
 	host, err := container.Host(ctx)

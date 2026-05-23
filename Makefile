@@ -1,4 +1,5 @@
 COVERAGE_FILE ?= coverage.out
+INTEGRATION_TEST_TIMEOUT ?= 25m
 
 # Get all directories in cmd/ as available modules
 MODULES := $(notdir $(wildcard cmd/*))
@@ -48,29 +49,29 @@ test:
 ## test-integration-db: run postgres/repository integration tests
 .PHONY: test-integration-db
 test-integration-db:
-	@go test -tags=integration -v -count=1 ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./internal/infrastructure/postgres ./internal/infrastructure/repository/postgres
 
 ## test-integration: run end-to-end integration tests from ./integration/...
 .PHONY: test-integration
 test-integration:
-	@go test -tags=integration -v -count=1 ./integration/...
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./integration/...
 
 ## test-integration-app: run Bot<->Scrapper HTTP integration
 .PHONY: test-integration-app
 test-integration-app:
-	@go test -tags=integration -v -count=1 ./integration -run TestScrapperEndpoints_E2E
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./integration -run TestScrapperEndpoints_E2E
 
 .PHONY: test-kafka-e2e
 test-kafka-e2e:
-	@go test -tags=integration -v -count=1 ./integration -run TestScrapperToKafkaToBot_Integration
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./integration -run TestScrapperToKafkaToBot_Integration
 
 .PHONY: test-agent-e2e
 test-agent-e2e:
-	@go test -tags=integration -v -count=1 ./integration -run TestAIAgentPipeline_KafkaIntegration
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./integration -run TestAIAgentPipeline_KafkaIntegration
 
 .PHONY: test-valkey-e2e
 test-valkey-e2e:
-	@go test -tags=integration -v -count=1 ./integration -run TestValkeyCache_E2E
+	@go test -tags=integration -v -count=1 -timeout=$(INTEGRATION_TEST_TIMEOUT) ./integration -run TestValkeyCache_E2E
 
 .PHONY: load-test
 load-test:

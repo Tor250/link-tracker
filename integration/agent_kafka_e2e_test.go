@@ -21,7 +21,7 @@ import (
 func TestAIAgentPipeline_KafkaIntegration(t *testing.T) {
 	ctx := context.Background()
 
-	kafkaContainer, err := tcKafka.Run(ctx, "confluentinc/confluent-local:7.5.0")
+	kafkaContainer, err := tcKafka.Run(ctx, kafkaImage())
 	require.NoError(t, err)
 	defer func() {
 		_ = kafkaContainer.Terminate(ctx)
