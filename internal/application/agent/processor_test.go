@@ -19,6 +19,7 @@ func TestProcessor_FilterByStopWord(t *testing.T) {
 	p := NewProcessor(
 		FilterConfig{StopWords: []string{"spam"}},
 		SummarizationConfig{Threshold: 500},
+		PrioritizationConfig{},
 		&StubSummarizer{},
 	)
 
@@ -37,6 +38,7 @@ func TestProcessor_FilterByExcludedAuthor(t *testing.T) {
 	p := NewProcessor(
 		FilterConfig{ExcludedAuthors: []string{"bot-user"}},
 		SummarizationConfig{Threshold: 500},
+		PrioritizationConfig{},
 		&StubSummarizer{},
 	)
 
@@ -55,6 +57,7 @@ func TestProcessor_FilterByMinLength(t *testing.T) {
 	p := NewProcessor(
 		FilterConfig{MinLength: 20},
 		SummarizationConfig{Threshold: 500},
+		PrioritizationConfig{},
 		&StubSummarizer{},
 	)
 
@@ -77,6 +80,10 @@ func TestProcessor_PassValidUpdate(t *testing.T) {
 			MinLength:       10,
 		},
 		SummarizationConfig{Threshold: 500},
+		PrioritizationConfig{
+			HighKeywords: []string{"critical", "urgent"},
+			LowKeywords:  []string{"minor", "docs"},
+		},
 		&StubSummarizer{},
 	)
 
@@ -90,7 +97,7 @@ func TestProcessor_PassValidUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, accepted)
 	assert.Equal(t, update.Description, processed.Description)
-	assert.Equal(t, "HIGH", processed.Priority)
+	assert.Equal(t, "MEDIUM", processed.Priority)
 }
 
 func TestProcessor_SummarizeLongText(t *testing.T) {
@@ -99,6 +106,7 @@ func TestProcessor_SummarizeLongText(t *testing.T) {
 	p := NewProcessor(
 		FilterConfig{MinLength: 1},
 		SummarizationConfig{Threshold: 20},
+		PrioritizationConfig{},
 		&StubSummarizer{},
 	)
 
@@ -119,6 +127,7 @@ func TestProcessor_KeepShortTextWithoutSummary(t *testing.T) {
 	p := NewProcessor(
 		FilterConfig{MinLength: 1},
 		SummarizationConfig{Threshold: 100},
+		PrioritizationConfig{},
 		&StubSummarizer{},
 	)
 
@@ -131,6 +140,75 @@ func TestProcessor_KeepShortTextWithoutSummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, accepted)
 	assert.Equal(t, update.Description, processed.Description)
+}
+
+func TestProcessor_PriorityHighKeyword(t *testing.T) {
+	t.Parallel()
+
+	p := NewProcessor(
+		FilterConfig{MinLength: 1},
+		SummarizationConfig{Threshold: 100},
+		PrioritizationConfig{
+			HighKeywords: []string{"critical", "urgent"},
+			LowKeywords:  []string{"minor", "docs"},
+		},
+		&StubSummarizer{},
+	)
+
+	processed, accepted, err := p.Process(context.Background(), domain.LinkUpdate{
+		Description: "critical bug fix in auth flow",
+		Author:      "alice",
+		TgChatIDs:   []int64{1},
+	})
+	require.NoError(t, err)
+	assert.True(t, accepted)
+	assert.Equal(t, "HIGH", processed.Priority)
+}
+
+func TestProcessor_PriorityLowKeyword(t *testing.T) {
+	t.Parallel()
+
+	p := NewProcessor(
+		FilterConfig{MinLength: 1},
+		SummarizationConfig{Threshold: 100},
+		PrioritizationConfig{
+			HighKeywords: []string{"critical", "urgent"},
+			LowKeywords:  []string{"minor", "docs"},
+		},
+		&StubSummarizer{},
+	)
+
+	processed, accepted, err := p.Process(context.Background(), domain.LinkUpdate{
+		Description: "fix typo in docs",
+		Author:      "alice",
+		TgChatIDs:   []int64{1},
+	})
+	require.NoError(t, err)
+	assert.True(t, accepted)
+	assert.Equal(t, "LOW", processed.Priority)
+}
+
+func TestProcessor_PriorityMediumByDefault(t *testing.T) {
+	t.Parallel()
+
+	p := NewProcessor(
+		FilterConfig{MinLength: 1},
+		SummarizationConfig{Threshold: 100},
+		PrioritizationConfig{
+			HighKeywords: []string{"critical", "urgent"},
+			LowKeywords:  []string{"minor", "docs"},
+		},
+		&StubSummarizer{},
+	)
+
+	processed, accepted, err := p.Process(context.Background(), domain.LinkUpdate{
+		Description: "regular update without specific keywords",
+		Author:      "alice",
+		TgChatIDs:   []int64{1},
+	})
+	require.NoError(t, err)
+	assert.True(t, accepted)
+	assert.Equal(t, "MEDIUM", processed.Priority)
 }
 
 func TestAISummarizer_Success(t *testing.T) {

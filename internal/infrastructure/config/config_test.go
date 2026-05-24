@@ -62,6 +62,9 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, 20, cfg.AIMinLength)
 	assert.Equal(t, 500, cfg.AISummaryThreshold)
 	assert.Equal(t, "stub", cfg.AISummarizerMode)
+	assert.Equal(t, []string{"critical", "urgent", "breaking", "security"}, cfg.AIPriorityHighWords)
+	assert.Equal(t, []string{"minor", "typo", "chore", "docs"}, cfg.AIPriorityLowWords)
+	assert.Equal(t, 30*time.Second, cfg.AIGroupWindow)
 	assert.True(t, cfg.OutboxEnabled)
 	assert.Equal(t, 100, cfg.CheckBatchSize)
 	assert.Equal(t, 4, cfg.CheckWorkers)
@@ -116,6 +119,19 @@ func TestLoad_KafkaOverrides(t *testing.T) {
 	assert.Equal(t, 7, cfg.KafkaMaxRetries)
 	assert.False(t, cfg.OutboxEnabled)
 	assert.False(t, cfg.ValkeyClientCacheEnabled)
+}
+
+func TestLoad_AIPriorityAndGroupingOverrides(t *testing.T) {
+	t.Setenv("AI_PRIORITY_HIGH_KEYWORDS", "p1,blocker")
+	t.Setenv("AI_PRIORITY_LOW_KEYWORDS", "minor,docs")
+	t.Setenv("AI_GROUPING_WINDOW_MS", "1200")
+
+	cfg, err := config.LoadScrapper()
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"p1", "blocker"}, cfg.AIPriorityHighWords)
+	assert.Equal(t, []string{"minor", "docs"}, cfg.AIPriorityLowWords)
+	assert.Equal(t, 1200*time.Millisecond, cfg.AIGroupWindow)
 }
 
 func TestLoad_ResilienceOverrides(t *testing.T) {

@@ -51,6 +51,9 @@ type Config struct {
 	AISummarizerURL     string
 	AISummarizerToken   string
 	AISummarizerTimeout time.Duration
+	AIPriorityHighWords []string
+	AIPriorityLowWords  []string
+	AIGroupWindow       time.Duration
 
 	OutboxEnabled      bool
 	OutboxPollInterval time.Duration
@@ -114,6 +117,9 @@ const (
 	defaultAISummaryThreshold       = 500
 	defaultAISummarizerMode         = "stub"
 	defaultAISummarizerTimeout      = 10 * time.Second
+	defaultAIPriorityHighWords      = "critical,urgent,breaking,security"
+	defaultAIPriorityLowWords       = "minor,typo,chore,docs"
+	defaultAIGroupWindow            = 30 * time.Second
 	defaultOutboxEnabled            = true
 	defaultOutboxPoll               = 2 * time.Second
 	defaultOutboxBatchSize          = 100
@@ -189,6 +195,7 @@ func load(requireToken bool) (*Config, error) {
 	checkInterval := normalizeDurationSeconds(os.Getenv("SCRAPPER_INTERVAL_SECONDS"), defaultCheckInterval)
 	kafkaBackoff := normalizeDurationSeconds(os.Getenv("KAFKA_RETRY_BACKOFF_SECONDS"), defaultKafkaBackoff)
 	aiSummarizerTimeout := normalizeDurationSeconds(os.Getenv("AI_SUMMARIZER_TIMEOUT_SECONDS"), defaultAISummarizerTimeout)
+	aiGroupWindow := normalizeDurationMilliseconds(os.Getenv("AI_GROUPING_WINDOW_MS"), defaultAIGroupWindow)
 	outboxPoll := normalizeDurationSeconds(os.Getenv("OUTBOX_POLL_INTERVAL_SECONDS"), defaultOutboxPoll)
 	outboxEnabled := normalizeBool(os.Getenv("OUTBOX_ENABLED"), defaultOutboxEnabled)
 	valkeyTTL := normalizeDurationSeconds(os.Getenv("VALKEY_TTL_SECONDS"), defaultValkeyTTL)
@@ -254,6 +261,9 @@ func load(requireToken bool) (*Config, error) {
 		AISummarizerURL:          strings.TrimSpace(os.Getenv("AI_SUMMARIZER_URL")),
 		AISummarizerToken:        strings.TrimSpace(os.Getenv("AI_SUMMARIZER_TOKEN")),
 		AISummarizerTimeout:      aiSummarizerTimeout,
+		AIPriorityHighWords:      normalizeCSV(envOrDefault("AI_PRIORITY_HIGH_KEYWORDS", defaultAIPriorityHighWords)),
+		AIPriorityLowWords:       normalizeCSV(envOrDefault("AI_PRIORITY_LOW_KEYWORDS", defaultAIPriorityLowWords)),
+		AIGroupWindow:            aiGroupWindow,
 		OutboxEnabled:            outboxEnabled,
 		OutboxPollInterval:       outboxPoll,
 		OutboxBatchSize:          normalizePositiveInt(os.Getenv("OUTBOX_BATCH_SIZE"), defaultOutboxBatchSize),
@@ -408,6 +418,19 @@ func normalizeDurationSeconds(raw string, fallback time.Duration) time.Duration 
 		return fallback
 	}
 	return time.Duration(parsed) * time.Second
+}
+
+func normalizeDurationMilliseconds(raw string, fallback time.Duration) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+
+	var parsed int
+	if _, err := fmt.Sscan(raw, &parsed); err != nil || parsed <= 0 {
+		return fallback
+	}
+	return time.Duration(parsed) * time.Millisecond
 }
 
 func normalizeRetryableCodes(raw string, fallback string) []uint32 {

@@ -34,6 +34,10 @@ func New(cfg *config.Config) (*App, error) {
 		agent.SummarizationConfig{
 			Threshold: cfg.AISummaryThreshold,
 		},
+		agent.PrioritizationConfig{
+			HighKeywords: cfg.AIPriorityHighWords,
+			LowKeywords:  cfg.AIPriorityLowWords,
+		},
 		summarizer,
 	)
 

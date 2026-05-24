@@ -55,6 +55,7 @@ func TestAIAgentPipeline_KafkaIntegration(t *testing.T) {
 		AIKafkaInputTopic:  rawTopic,
 		AIKafkaOutputTopic: processedTopic,
 		AIKafkaGroupID:     "agent-e2e-group",
+		AIGroupWindow:      2 * time.Second,
 	}
 
 	processor := agent.NewProcessor(
@@ -64,6 +65,10 @@ func TestAIAgentPipeline_KafkaIntegration(t *testing.T) {
 			MinLength:       5,
 		},
 		agent.SummarizationConfig{Threshold: 40},
+		agent.PrioritizationConfig{
+			HighKeywords: []string{"critical", "urgent"},
+			LowKeywords:  []string{"minor", "docs"},
+		},
 		&agent.StubSummarizer{},
 	)
 
@@ -98,7 +103,7 @@ func TestAIAgentPipeline_KafkaIntegration(t *testing.T) {
 	defer func() { _ = rawProducer.Close() }()
 
 	t.Run("TC-1.1 valid message is processed", func(t *testing.T) {
-		err = rawProducer.Notify(ctx, domainUpdate(101, "alice", "This is a long update message that should be summarized by agent pipeline."))
+		err = rawProducer.Notify(ctx, domainUpdate(101, "alice", "critical update message that should be summarized by agent pipeline."))
 		require.NoError(t, err)
 
 		select {
@@ -107,6 +112,39 @@ func TestAIAgentPipeline_KafkaIntegration(t *testing.T) {
 			assert.Contains(t, msg, "...")
 		case <-time.After(20 * time.Second):
 			t.Fatal("did not receive processed message from agent pipeline")
+		}
+	})
+
+	t.Run("TC-2.1 updates are grouped by chat within window", func(t *testing.T) {
+		err = rawProducer.Notify(ctx, domainUpdate(404, "alice", "minor docs note"))
+		require.NoError(t, err)
+		err = rawProducer.Notify(ctx, domainUpdate(404, "alice", "urgent security patch"))
+		require.NoError(t, err)
+
+		select {
+		case msg := <-sender.messages:
+			assert.Contains(t, msg, "404:Обновление: [HIGH]")
+			assert.Contains(t, msg, "1. minor docs note")
+			assert.Contains(t, msg, "2. urgent security patch")
+		case <-time.After(20 * time.Second):
+			t.Fatal("did not receive grouped message from agent pipeline")
+		}
+
+		select {
+		case msg := <-sender.messages:
+			t.Fatalf("unexpected extra grouped message: %s", msg)
+		case <-time.After(3 * time.Second):
+		}
+	})
+
+	t.Run("TC-3.2 filtered message is not published", func(t *testing.T) {
+		err = rawProducer.Notify(ctx, domainUpdate(303, "alice", "spam promo content"))
+		require.NoError(t, err)
+
+		select {
+		case msg := <-sender.messages:
+			t.Fatalf("unexpected message for filtered update: %s", msg)
+		case <-time.After(2 * time.Second):
 		}
 	})
 

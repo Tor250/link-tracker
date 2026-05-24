@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"link-tracker/internal/domain"
 
@@ -131,4 +132,62 @@ func TestAgentPipeline_ProcessMessage_ProcessorError(t *testing.T) {
 	err = p.processMessage(context.Background(), kgo.Message{Value: input})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "process update")
+}
+
+func TestAgentPipeline_Grouping_MultipleUpdates(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	p := &AgentPipeline{
+		groupWindow: 300 * time.Millisecond,
+		groups:      make(map[int64]*chatGroup),
+	}
+
+	ready := p.enqueue(now, domain.LinkUpdate{
+		ID:          10,
+		Description: "minor docs fix",
+		TgChatIDs:   []int64{42},
+		Priority:    "LOW",
+	})
+	require.Empty(t, ready)
+
+	ready = p.enqueue(now.Add(100*time.Millisecond), domain.LinkUpdate{
+		ID:          11,
+		Description: "critical security update",
+		TgChatIDs:   []int64{42},
+		Priority:    "HIGH",
+	})
+	require.Empty(t, ready)
+
+	ready = p.flushExpired(now.Add(350 * time.Millisecond))
+	require.Len(t, ready, 1)
+	assert.Equal(t, []int64{42}, ready[0].TgChatIDs)
+	assert.Equal(t, "HIGH", ready[0].Priority)
+	assert.Contains(t, ready[0].Description, "1. minor docs fix")
+	assert.Contains(t, ready[0].Description, "2. critical security update")
+}
+
+func TestAgentPipeline_Grouping_SingleUpdatePassThrough(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	p := &AgentPipeline{
+		groupWindow: 300 * time.Millisecond,
+		groups:      make(map[int64]*chatGroup),
+	}
+
+	ready := p.enqueue(now, domain.LinkUpdate{
+		ID:          25,
+		Description: "regular update",
+		TgChatIDs:   []int64{77},
+		Priority:    "MEDIUM",
+	})
+	require.Empty(t, ready)
+
+	ready = p.flushExpired(now.Add(350 * time.Millisecond))
+	require.Len(t, ready, 1)
+	assert.Equal(t, int64(25), ready[0].ID)
+	assert.Equal(t, "regular update", ready[0].Description)
+	assert.Equal(t, "MEDIUM", ready[0].Priority)
+	assert.Equal(t, []int64{77}, ready[0].TgChatIDs)
 }

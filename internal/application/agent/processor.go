@@ -9,7 +9,11 @@ import (
 	"link-tracker/internal/domain"
 )
 
-const defaultPriority = "HIGH"
+const (
+	priorityHigh   = "HIGH"
+	priorityMedium = "MEDIUM"
+	priorityLow    = "LOW"
+)
 
 type FilterConfig struct {
 	StopWords       []string
@@ -21,6 +25,11 @@ type SummarizationConfig struct {
 	Threshold int
 }
 
+type PrioritizationConfig struct {
+	HighKeywords []string
+	LowKeywords  []string
+}
+
 type Summarizer interface {
 	Summarize(ctx context.Context, text string, threshold int) (string, error)
 }
@@ -30,15 +39,24 @@ type Processor struct {
 	excludedAuthors map[string]struct{}
 	minLength       int
 	threshold       int
+	highKeywords    []string
+	lowKeywords     []string
 	summarizer      Summarizer
 }
 
-func NewProcessor(filterCfg FilterConfig, summaryCfg SummarizationConfig, summarizer Summarizer) *Processor {
+func NewProcessor(
+	filterCfg FilterConfig,
+	summaryCfg SummarizationConfig,
+	priorityCfg PrioritizationConfig,
+	summarizer Summarizer,
+) *Processor {
 	return &Processor{
 		stopWords:       normalizeWordList(filterCfg.StopWords),
 		excludedAuthors: normalizeAuthorSet(filterCfg.ExcludedAuthors),
 		minLength:       filterCfg.MinLength,
 		threshold:       summaryCfg.Threshold,
+		highKeywords:    normalizeWordList(priorityCfg.HighKeywords),
+		lowKeywords:     normalizeWordList(priorityCfg.LowKeywords),
 		summarizer:      summarizer,
 	}
 }
@@ -65,9 +83,7 @@ func (p *Processor) Process(ctx context.Context, update domain.LinkUpdate) (doma
 		}
 		processed.Description = summary
 	}
-	if strings.TrimSpace(processed.Priority) == "" {
-		processed.Priority = defaultPriority
-	}
+	processed.Priority = p.detectPriority(description)
 	return processed, true, nil
 }
 
@@ -103,4 +119,19 @@ func normalizeAuthorSet(values []string) map[string]struct{} {
 		result[author] = struct{}{}
 	}
 	return result
+}
+
+func (p *Processor) detectPriority(description string) string {
+	lowerText := strings.ToLower(strings.TrimSpace(description))
+	for _, keyword := range p.highKeywords {
+		if strings.Contains(lowerText, keyword) {
+			return priorityHigh
+		}
+	}
+	for _, keyword := range p.lowKeywords {
+		if strings.Contains(lowerText, keyword) {
+			return priorityLow
+		}
+	}
+	return priorityMedium
 }

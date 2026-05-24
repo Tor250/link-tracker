@@ -1,4 +1,4 @@
-# LinkTracker (hw-8)
+# LinkTracker (hw-9)
 
 ## 1. Подготовка инфраструктуры
 
@@ -46,6 +46,9 @@ AI_SUMMARIZER_MODE=stub
 AI_SUMMARIZER_URL=
 AI_SUMMARIZER_TOKEN=
 AI_SUMMARIZER_TIMEOUT_SECONDS=10
+AI_PRIORITY_HIGH_KEYWORDS=critical,urgent,breaking,security
+AI_PRIORITY_LOW_KEYWORDS=minor,typo,chore,docs
+AI_GROUPING_WINDOW_MS=30000
 
 OUTBOX_ENABLED=true
 OUTBOX_POLL_INTERVAL_SECONDS=2
@@ -87,6 +90,7 @@ make build
 Для цепочки `Scrapper -> Agent -> Bot`:
 - для `scrapper` используйте `KAFKA_TOPIC=link.raw-updates`
 - для `bot` используйте `KAFKA_TOPIC=link.processed-updates`
+- `agent` читает из `AI_KAFKA_INPUT_TOPIC`, фильтрует/суммаризирует, назначает приоритет (HIGH/MEDIUM/LOW), группирует по `tgChatId` в окне `AI_GROUPING_WINDOW_MS` и пишет в `AI_KAFKA_OUTPUT_TOPIC`
 
 ## 4. Тесты
 
