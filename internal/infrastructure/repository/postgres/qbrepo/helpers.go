@@ -71,7 +71,7 @@ func findLinkID(ctx context.Context, tx *sql.Tx, url string) (int64, bool, error
 }
 
 func subscriptionExists(ctx context.Context, tx *sql.Tx, chatID, linkID int64) (bool, error) {
-	query, args, buildErr := builder.Select("1").From("subscriptions").Where(sq.Eq{"chat_id": chatID, "link_id": linkID}).Limit(1).ToSql()
+	query, args, buildErr := builder.Select("1").From("subscriptions").Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID}).Limit(1).ToSql()
 	if buildErr != nil {
 		return false, fmt.Errorf("build subscription lookup: %w", buildErr)
 	}

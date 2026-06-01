@@ -32,6 +32,7 @@ type Config struct {
 }
 
 const (
+	defaultLogLevel         = "info"
 	defaultDatabaseURL      = "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable"
 	defaultBotHTTPAddr      = ":8081"
 	defaultBotGRPCAddr      = ":8091"
@@ -71,12 +72,12 @@ func load(requireToken bool) (*Config, error) {
 
 	level := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL")))
 	if level == "" {
-		level = "info"
+		level = defaultLogLevel
 	}
 
-	validLevels := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
+	validLevels := map[string]bool{"debug": true, defaultLogLevel: true, "warn": true, "error": true}
 	if !validLevels[level] {
-		level = "info"
+		level = defaultLogLevel
 	}
 
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))

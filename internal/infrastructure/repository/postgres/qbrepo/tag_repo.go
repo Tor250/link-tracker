@@ -42,7 +42,7 @@ func (r *TagRepo) Add(ctx context.Context, tag domain.Tag) error {
 			return ErrLinkNotFound
 		}
 
-		query, args, buildErr := builder.Insert("link_tags").Columns("chat_id", "link_id", "tag").Values(tag.ChatID, linkID, normalizedTag).Suffix("ON CONFLICT DO NOTHING").ToSql()
+		query, args, buildErr := builder.Insert("link_tags").Columns(chatIDColumn, "link_id", "tag").Values(tag.ChatID, linkID, normalizedTag).Suffix("ON CONFLICT DO NOTHING").ToSql()
 		if buildErr != nil {
 			return fmt.Errorf("build add tag: %w", buildErr)
 		}
@@ -99,7 +99,7 @@ func (r *TagRepo) Update(ctx context.Context, chatID int64, url, oldTag, newTag 
 			return ErrTagAlreadyExists
 		}
 
-		query, args, buildErr := builder.Update("link_tags").Set("tag", newName).Where(sq.Eq{"chat_id": chatID, "link_id": linkID, "tag": oldName}).ToSql()
+		query, args, buildErr := builder.Update("link_tags").Set(tagColumn, newName).Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID, tagColumn: oldName}).ToSql()
 		if buildErr != nil {
 			return fmt.Errorf("build update tag: %w", buildErr)
 		}
@@ -133,7 +133,7 @@ func (r *TagRepo) Remove(ctx context.Context, chatID int64, url, name string) er
 			return ErrLinkNotFound
 		}
 
-		query, args, buildErr := builder.Delete("link_tags").Where(sq.Eq{"chat_id": chatID, "link_id": linkID, "tag": normalizedTag}).ToSql()
+		query, args, buildErr := builder.Delete("link_tags").Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID, tagColumn: normalizedTag}).ToSql()
 		if buildErr != nil {
 			return fmt.Errorf("build delete tag: %w", buildErr)
 		}
@@ -161,7 +161,7 @@ func (r *TagRepo) List(ctx context.Context, chatID int64, url string) ([]string,
 		return nil, ErrLinkNotFound
 	}
 
-	query, args, buildErr := builder.Select("tag").From("link_tags").Where(sq.Eq{"chat_id": chatID, "link_id": linkID}).OrderBy("tag").ToSql()
+	query, args, buildErr := builder.Select(tagColumn).From("link_tags").Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID}).OrderBy(tagColumn).ToSql()
 	if buildErr != nil {
 		return nil, fmt.Errorf("build list tags: %w", buildErr)
 	}
@@ -188,7 +188,7 @@ func (r *TagRepo) List(ctx context.Context, chatID int64, url string) ([]string,
 }
 
 func tagExists(ctx context.Context, tx *sql.Tx, chatID, linkID int64, name string) (bool, error) {
-	query, args, buildErr := builder.Select("1").From("link_tags").Where(sq.Eq{"chat_id": chatID, "link_id": linkID, "tag": name}).Limit(1).ToSql()
+	query, args, buildErr := builder.Select("1").From("link_tags").Where(sq.Eq{chatIDColumn: chatID, linkIDColumn: linkID, tagColumn: name}).Limit(1).ToSql()
 	if buildErr != nil {
 		return false, fmt.Errorf("build tag lookup: %w", buildErr)
 	}

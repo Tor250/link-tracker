@@ -19,7 +19,7 @@ func NewChatRepo(db *sql.DB) *ChatRepo {
 }
 
 func (r *ChatRepo) Add(ctx context.Context, chatID int64) error {
-	query, args, buildErr := builder.Insert("users").Columns("chat_id", "username", "updated_at").Values(chatID, "", time.Now().UTC()).
+	query, args, buildErr := builder.Insert("users").Columns(chatIDColumn, "username", "updated_at").Values(chatID, "", time.Now().UTC()).
 		Suffix("ON CONFLICT (chat_id) DO UPDATE SET username = CASE WHEN users.username = '' THEN EXCLUDED.username ELSE users.username END, updated_at = NOW()").ToSql()
 	if buildErr != nil {
 		return fmt.Errorf("build chat upsert: %w", buildErr)
@@ -33,7 +33,7 @@ func (r *ChatRepo) Add(ctx context.Context, chatID int64) error {
 
 func (r *ChatRepo) Remove(ctx context.Context, chatID int64) error {
 	return execTx(ctx, r.db, func(tx *sql.Tx) error {
-		query, args, buildErr := builder.Delete("users").Where(squirrel.Eq{"chat_id": chatID}).ToSql()
+		query, args, buildErr := builder.Delete("users").Where(squirrel.Eq{chatIDColumn: chatID}).ToSql()
 		if buildErr != nil {
 			return fmt.Errorf("build chat delete: %w", buildErr)
 		}
@@ -62,7 +62,7 @@ func (r *ChatRepo) Remove(ctx context.Context, chatID int64) error {
 }
 
 func (r *ChatRepo) Exists(ctx context.Context, chatID int64) (bool, error) {
-	query, args, buildErr := builder.Select("chat_id").From("users").Where(squirrel.Eq{"chat_id": chatID}).Limit(1).ToSql()
+	query, args, buildErr := builder.Select(chatIDColumn).From("users").Where(squirrel.Eq{chatIDColumn: chatID}).Limit(1).ToSql()
 	if buildErr != nil {
 		return false, fmt.Errorf("build chat exists: %w", buildErr)
 	}

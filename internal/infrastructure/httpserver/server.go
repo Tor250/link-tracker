@@ -57,7 +57,7 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 				slog.Any("error", err))
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{jsonStatusField: jsonStatusOK})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
