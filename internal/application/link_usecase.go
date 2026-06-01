@@ -339,7 +339,7 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 
 	lastUpdated, notification, err := checker.Check(ctx, link)
 	if err != nil {
-		return err
+		return fmt.Errorf("check link: %w", err)
 	}
 
 	slog.Debug("Comparing timestamps",
@@ -439,8 +439,10 @@ func parseStackOverflowID(s string) string {
 	return ""
 }
 
+const defaultLinkCheckerCapacity = 2
+
 func buildLinkCheckers(gh domain.GitHubClient, so domain.StackOverflowClient) []linkChecker {
-	checkers := make([]linkChecker, 0, 2)
+	checkers := make([]linkChecker, 0, defaultLinkCheckerCapacity)
 	if gh != nil {
 		checkers = append(checkers, githubLinkChecker{client: gh})
 	}
