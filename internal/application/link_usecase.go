@@ -14,15 +14,21 @@ import (
 )
 
 type LinkUseCase struct {
-	links domain.LinkRepository
-	chats domain.ChatRepository
-	gh    domain.GitHubClient
-	so    domain.StackOverflowClient
-	bot   domain.BotNotifier
-	cache domain.CacheClient
+	links    domain.LinkRepository
+	chats    domain.ChatRepository
+	gh       domain.GitHubClient
+	so       domain.StackOverflowClient
+	bot      domain.BotNotifier
+	cache    domain.CacheClient
+	checkers []linkChecker
 
 	checkBatchSize int
 	checkWorkers   int
+}
+
+type linkChecker interface {
+	Supports(url string) bool
+	Check(ctx context.Context, link domain.Link) (time.Time, domain.LinkUpdate, error)
 }
 
 const defaultCheckBatchSize = 100
@@ -65,6 +71,8 @@ func NewLinkUseCase(
 		gh:             gh,
 		so:             so,
 		bot:            bot,
+		cache:          nil,
+		checkers:       buildLinkCheckers(gh, so),
 		checkBatchSize: defaultCheckBatchSize,
 		checkWorkers:   1,
 	}
@@ -245,11 +253,16 @@ func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
 					slog.Int64("chat_id", failure.link.ChatID),
 					slog.Any("error", failure.err))
 				if uc.bot != nil {
-					_ = uc.bot.Notify(ctx, domain.LinkUpdate{
+					if notifyErr := uc.bot.Notify(ctx, domain.LinkUpdate{
 						URL:         failure.link.URL,
 						Description: "Не удалось обработать ссылку",
 						TgChatIDs:   []int64{failure.link.ChatID},
-					})
+					}); notifyErr != nil {
+						slog.Warn("Failed to notify about link processing error",
+							slog.String("url", failure.link.URL),
+							slog.Int64("chat_id", failure.link.ChatID),
+							slog.Any("error", notifyErr))
+					}
 				}
 			}
 		}
@@ -318,12 +331,15 @@ func (uc *LinkUseCase) processBatchSequential(ctx context.Context, batch []domai
 }
 
 func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
-	lastUpdated, supported, err := uc.fetchLastUpdated(ctx, link)
+	checker := uc.findChecker(link.URL)
+	if checker == nil {
+		slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
+		return nil
+	}
+
+	lastUpdated, notification, err := checker.Check(ctx, link)
 	if err != nil {
 		return err
-	}
-	if !supported {
-		return nil
 	}
 
 	slog.Debug("Comparing timestamps",
@@ -336,15 +352,10 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 		return nil
 	}
 
-	notification, err := uc.fetchNotification(ctx, link)
-	if err != nil {
-		return err
-	}
-	notification.URL = link.URL
-	notification.TgChatIDs = []int64{link.ChatID}
-
 	updatedLink := link
 	updatedLink.UpdatedAt = lastUpdated
+	notification.URL = link.URL
+	notification.TgChatIDs = []int64{link.ChatID}
 
 	if useOutbox(uc.bot) {
 		outboxRepo, ok := uc.links.(domain.LinkOutboxRepository)
@@ -378,84 +389,13 @@ func useOutbox(bot domain.BotNotifier) bool {
 	return ok && deferredNotifier.Deferred()
 }
 
-func (uc *LinkUseCase) fetchNotification(ctx context.Context, link domain.Link) (domain.LinkUpdate, error) {
-	switch {
-	case isGitHubURL(link.URL):
-		owner, repo := parseGitHubURL(link.URL)
-		if owner == "" || repo == "" {
-			return domain.LinkUpdate{}, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
+func (uc *LinkUseCase) findChecker(linkURL string) linkChecker {
+	for _, checker := range uc.checkers {
+		if checker.Supports(linkURL) {
+			return checker
 		}
-		if uc.gh == nil {
-			return domain.LinkUpdate{}, errors.New("GitHub client is not configured")
-		}
-
-		snapshot, err := uc.gh.GetSnapshot(ctx, owner, repo)
-		if err != nil {
-			return domain.LinkUpdate{}, fmt.Errorf("fetch GitHub snapshot: %w", err)
-		}
-		return snapshot, nil
-	case isStackOverflowURL(link.URL):
-		questionID := parseStackOverflowID(link.URL)
-		if questionID == "" {
-			return domain.LinkUpdate{}, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
-		}
-		if uc.so == nil {
-			return domain.LinkUpdate{}, errors.New("StackOverflow client is not configured")
-		}
-
-		snapshot, err := uc.so.GetSnapshot(ctx, questionID)
-		if err != nil {
-			return domain.LinkUpdate{}, fmt.Errorf("fetch StackOverflow snapshot: %w", err)
-		}
-		return snapshot, nil
-	default:
-		return domain.LinkUpdate{}, nil
 	}
-}
-
-func (uc *LinkUseCase) fetchLastUpdated(ctx context.Context, link domain.Link) (time.Time, bool, error) {
-	switch {
-	case isGitHubURL(link.URL):
-		owner, repo := parseGitHubURL(link.URL)
-		slog.Debug("Checking GitHub link",
-			slog.String("url", link.URL),
-			slog.String("owner", owner),
-			slog.String("repo", repo))
-
-		if owner == "" || repo == "" {
-			return time.Time{}, true, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
-		}
-		if uc.gh == nil {
-			return time.Time{}, true, errors.New("GitHub client is not configured")
-		}
-
-		lastUpdated, err := uc.gh.GetLastUpdated(ctx, owner, repo)
-		if err != nil {
-			return time.Time{}, true, fmt.Errorf("fetch GitHub last updated: %w", err)
-		}
-		return lastUpdated, true, nil
-	case isStackOverflowURL(link.URL):
-		questionID := parseStackOverflowID(link.URL)
-		slog.Debug("Checking StackOverflow link",
-			slog.String("url", link.URL),
-			slog.String("question_id", questionID))
-
-		if questionID == "" {
-			return time.Time{}, true, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
-		}
-		if uc.so == nil {
-			return time.Time{}, true, errors.New("StackOverflow client is not configured")
-		}
-
-		lastUpdated, err := uc.so.GetLastUpdated(ctx, questionID)
-		if err != nil {
-			return time.Time{}, true, fmt.Errorf("fetch StackOverflow last updated: %w", err)
-		}
-		return lastUpdated, true, nil
-	default:
-		slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
-		return time.Time{}, false, nil
-	}
+	return nil
 }
 
 func isGitHubURL(s string) bool {
@@ -497,4 +437,78 @@ func parseStackOverflowID(s string) string {
 		}
 	}
 	return ""
+}
+
+func buildLinkCheckers(gh domain.GitHubClient, so domain.StackOverflowClient) []linkChecker {
+	checkers := make([]linkChecker, 0, 2)
+	if gh != nil {
+		checkers = append(checkers, githubLinkChecker{client: gh})
+	}
+	if so != nil {
+		checkers = append(checkers, stackOverflowLinkChecker{client: so})
+	}
+	return checkers
+}
+
+type githubLinkChecker struct {
+	client domain.GitHubClient
+}
+
+func (c githubLinkChecker) Supports(linkURL string) bool {
+	return isGitHubURL(linkURL)
+}
+
+func (c githubLinkChecker) Check(ctx context.Context, link domain.Link) (time.Time, domain.LinkUpdate, error) {
+	owner, repo := parseGitHubURL(link.URL)
+	slog.Debug("Checking GitHub link",
+		slog.String("url", link.URL),
+		slog.String("owner", owner),
+		slog.String("repo", repo))
+
+	if owner == "" || repo == "" {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("failed to parse GitHub URL: %s", link.URL)
+	}
+
+	lastUpdated, err := c.client.GetLastUpdated(ctx, owner, repo)
+	if err != nil {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("fetch GitHub last updated: %w", err)
+	}
+
+	snapshot, err := c.client.GetSnapshot(ctx, owner, repo)
+	if err != nil {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("fetch GitHub snapshot: %w", err)
+	}
+
+	return lastUpdated, snapshot, nil
+}
+
+type stackOverflowLinkChecker struct {
+	client domain.StackOverflowClient
+}
+
+func (c stackOverflowLinkChecker) Supports(linkURL string) bool {
+	return isStackOverflowURL(linkURL)
+}
+
+func (c stackOverflowLinkChecker) Check(ctx context.Context, link domain.Link) (time.Time, domain.LinkUpdate, error) {
+	questionID := parseStackOverflowID(link.URL)
+	slog.Debug("Checking StackOverflow link",
+		slog.String("url", link.URL),
+		slog.String("question_id", questionID))
+
+	if questionID == "" {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("failed to parse StackOverflow URL: %s", link.URL)
+	}
+
+	lastUpdated, err := c.client.GetLastUpdated(ctx, questionID)
+	if err != nil {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("fetch StackOverflow last updated: %w", err)
+	}
+
+	snapshot, err := c.client.GetSnapshot(ctx, questionID)
+	if err != nil {
+		return time.Time{}, domain.LinkUpdate{}, fmt.Errorf("fetch StackOverflow snapshot: %w", err)
+	}
+
+	return lastUpdated, snapshot, nil
 }
