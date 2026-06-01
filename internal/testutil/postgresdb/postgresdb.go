@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	postgresImage    = "postgres:16-alpine"
+	postgresImage    = "docker.io/library/postgres:16-alpine"
 	dbName           = "link_tracker"
 	dbUser           = "postgres"
 	dbPassword       = "postgres"
