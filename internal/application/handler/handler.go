@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"time"
 
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 	"link-tracker/internal/infrastructure/telegram"
 )
 
@@ -20,16 +22,38 @@ type Handler struct {
 	telegram telegram.BotAPI
 	state    StateStorage
 	scrapper ScrapperClient
+	metrics  *metrics.BotMetrics
+}
+
+type Option func(*Handler)
+
+// WithMetrics подключает бизнес-метрики Bot-сервиса.
+func WithMetrics(m *metrics.BotMetrics) Option {
+	return func(h *Handler) {
+		h.metrics = m
+	}
 }
 
 func NewHandler(
 	telegram telegram.BotAPI,
 	state StateStorage,
 	scrapper ScrapperClient,
+	opts ...Option,
 ) *Handler {
-	return &Handler{
+	h := &Handler{
 		telegram: telegram,
 		state:    state,
 		scrapper: scrapper,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
+}
+
+func (h *Handler) observeCommand(command string, startedAt time.Time) {
+	if h == nil || h.metrics == nil {
+		return
+	}
+	h.metrics.ObserveCommand(command, time.Since(startedAt))
 }

@@ -20,7 +20,8 @@ help:
 	@echo "  \033[36mmake test-kafka-e2e\033[0m - Run Scrapper -> Kafka -> Bot integration test"
 	@echo "  \033[36mmake test-agent-e2e\033[0m - Run Scrapper -> Agent -> Bot Kafka integration test"
 	@echo "  \033[36mmake test-valkey-e2e\033[0m - Run Scrapper GET /list caching integration test"
-	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka stack for local run"
+	@echo "  \033[36mmake infra-up\033[0m - Start Postgres + Kafka + Valkey + monitoring stack for local run"
+	@echo "  \033[36mmake monitoring-up\033[0m - Start Prometheus + Grafana + Pushgateway"
 	@echo "  \033[36mmake load-test\033[0m - Run load test (use LOADTEST_ARGS for custom flags)"
 	@echo "  \033[36mmake load-test-no-cache\033[0m - Load test scenario without Valkey"
 	@echo "  \033[36mmake load-test-valkey\033[0m - Load test scenario with Valkey only"
@@ -91,4 +92,8 @@ load-test-client-cache:
 
 .PHONY: infra-up
 infra-up:
-	@docker compose up -d postgres zookeeper kafka-1 kafka-2 kafka-3 schema-registry kafka-ui topic-init valkey-1 valkey-2 valkey-3 valkey-init
+	@docker compose up -d postgres zookeeper kafka-1 kafka-2 kafka-3 schema-registry kafka-ui topic-init valkey-1 valkey-2 valkey-3 valkey-init pushgateway prometheus grafana
+
+.PHONY: monitoring-up
+monitoring-up:
+	@docker compose up -d pushgateway prometheus grafana

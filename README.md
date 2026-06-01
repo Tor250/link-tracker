@@ -1,4 +1,4 @@
-# LinkTracker (hw-9)
+# LinkTracker (hw-10)
 
 ## 1. Подготовка инфраструктуры
 
@@ -114,7 +114,41 @@ make load-test-client-cache
 
 Отчёт: [tests/loadtest/report.md](./tests/loadtest/report.md)
 
-## 6. Полезные адреса
+Чтобы быстро вывести уже сохранённый markdown-отчёт в консоль, используйте:
+
+```bash
+go run ./cmd/report -path tests/loadtest/report.md
+```
+
+## 6. Мониторинг
+
+```bash
+make infra-up
+```
+
+Поднимаются Prometheus, Grafana и Pushgateway вместе с базовой инфраструктурой.
+
+Подробнее про дашборды, алерты и PromQL см. [OBSERVABILITY.md](./OBSERVABILITY.md).
+
+Дальше запустите `scrapper` и `bot` локально или из IDE, а затем откройте:
+
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (`admin` / `admin`)
+- Pushgateway: `http://localhost:9091`
+
+Метрики доступны на сервисах:
+
+- Bot: `http://localhost:8011/metrics`
+- Scrapper: `http://localhost:8080/metrics`
+
+Если хотите, чтобы сервисы пушили метрики в Pushgateway, задайте:
+
+```bash
+METRICS_PUSHGATEWAY_URL=http://localhost:9091
+METRICS_PUSH_INTERVAL_SECONDS=15
+```
+
+## 7. Полезные адреса
 
 - Kafka UI: `http://localhost:8086`
 - Schema Registry: `http://localhost:8085`

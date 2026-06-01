@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/telegram"
@@ -64,11 +65,15 @@ func (d *Dispatcher) Handle(ctx context.Context, bot telegram.BotAPI, msg Messag
 	cmd := normalizeCommand(parts[0])
 
 	if handler, ok := d.handlers[cmd]; ok {
+		startedAt := time.Now()
 		handler(ctx, bot, msg)
+		d.observeCommand(cmd, startedAt)
 		return
 	}
 
+	startedAt := time.Now()
 	d.handleUnknown(ctx, bot, msg)
+	d.observeCommand("unknown", startedAt)
 }
 
 func (d *Dispatcher) handleStart(ctx context.Context, bot telegram.BotAPI, msg Message) {
@@ -217,6 +222,13 @@ func (d *Dispatcher) handleCancel(_ context.Context, bot telegram.BotAPI, msg Me
 			slog.Int64("chat_id", msg.ChatID),
 			slog.Any("error", sendErr))
 	}
+}
+
+func (d *Dispatcher) observeCommand(command string, startedAt time.Time) {
+	if d == nil || d.handler == nil {
+		return
+	}
+	d.handler.observeCommand(command, startedAt)
 }
 
 func (d *Dispatcher) registerCommands() {

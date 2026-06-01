@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 )
 
 const (
@@ -21,17 +22,30 @@ type TelegramSender interface {
 }
 
 type Server struct {
-	sender TelegramSender
-	srv    *http.Server
-	mux    *http.ServeMux
+	sender         TelegramSender
+	srv            *http.Server
+	mux            *http.ServeMux
+	metrics        *metrics.BotMetrics
 }
 
-func NewServer(sender TelegramSender, addr string) *Server {
+type ServerOption func(*Server)
+
+// WithBotMetrics подключает бизнес-метрики Bot-сервиса.
+func WithBotMetrics(m *metrics.BotMetrics) ServerOption {
+	return func(s *Server) {
+		s.metrics = m
+	}
+}
+
+func NewServer(sender TelegramSender, addr string, opts ...ServerOption) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
 		sender: sender,
 		srv:    &http.Server{Addr: addr, Handler: mux},
 		mux:    mux,
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	mux.HandleFunc("/updates", s.HandleUpdates)
 	return s
@@ -60,6 +74,10 @@ func (s *Server) HandleUpdates(w http.ResponseWriter, r *http.Request) {
 			slog.Error("Failed to send notification",
 				slog.Int64("chat_id", chatID),
 				slog.Any("error", err))
+			continue
+		}
+		if s.metrics != nil {
+			s.metrics.IncSentNotification()
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{statusField: statusOK})

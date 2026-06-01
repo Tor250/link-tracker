@@ -25,6 +25,7 @@ import (
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/httpserver"
 	kafkainfra "link-tracker/internal/infrastructure/kafka"
+	"link-tracker/internal/infrastructure/metrics"
 	"link-tracker/internal/infrastructure/postgres"
 	"link-tracker/internal/infrastructure/repository"
 )
@@ -37,20 +38,22 @@ const (
 )
 
 type App struct {
-	db               *sql.DB
-	closeBotNotifier func() error
-	linkRepo         domain.LinkRepository
-	chatRepo         domain.ChatRepository
-	botNotifier      domain.BotNotifier
-	uc               *application.LinkUseCase
-	httpSrv          *httpserver.ScrapperServer
-	httpAddr         string
-	grpcServer       *grpc.Server
-	grpcListener     net.Listener
-	scheduler        gocron.Scheduler
-	outboxDispatcher *kafkainfra.OutboxDispatcher
-	valkeyClient     *client.ValkeyClient
-	closeValkey      func() error
+	db                  *sql.DB
+	closeBotNotifier    func() error
+	linkRepo            domain.LinkRepository
+	chatRepo            domain.ChatRepository
+	botNotifier         domain.BotNotifier
+	uc                  *application.LinkUseCase
+	metrics             *metrics.ScrapperMetrics
+	metricsPushInterval time.Duration
+	httpSrv             *httpserver.ScrapperServer
+	httpAddr            string
+	grpcServer          *grpc.Server
+	grpcListener        net.Listener
+	scheduler           gocron.Scheduler
+	outboxDispatcher    *kafkainfra.OutboxDispatcher
+	valkeyClient        *client.ValkeyClient
+	closeValkey         func() error
 }
 
 func New(cfg *config.Config) (_ *App, err error) {
@@ -67,6 +70,8 @@ func New(cfg *config.Config) (_ *App, err error) {
 	if migrateErr := postgres.Migrate(cfg.DatabaseURL); migrateErr != nil {
 		return nil, fmt.Errorf("run migrations: %w", migrateErr)
 	}
+
+	scrapperMetrics := metrics.NewScrapperMetrics(cfg.MetricsPushGatewayURL)
 
 	linkRepo, linkErr := repository.NewPostgresLinkRepo(db, cfg.AccessType)
 	if linkErr != nil {
@@ -90,27 +95,19 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize valkey client: %w", valkeyErr)
 	}
 
-	options := []application.LinkUseCaseOption{
-		application.WithCheckBatchSize(cfg.CheckBatchSize),
-		application.WithCheckWorkers(cfg.CheckWorkers),
-	}
-	if valkeyClient != nil {
-		options = append(options, application.WithCache(valkeyClient))
-	}
-
 	uc := application.NewLinkUseCase(
 		linkRepo,
 		chatRepo,
 		ghClient,
 		soClient,
 		botNotifier,
-		options...,
+		buildLinkUseCaseOptions(cfg, scrapperMetrics, valkeyClient)...,
 	)
 	httpSrv := httpserver.NewScrapperServer(uc, cfg.ScrapperHTTPAddr, httpserver.RateLimiterConfig{
 		Enabled: cfg.RateLimitEnabled,
 		Rate:    cfg.RateLimitRate,
 		Burst:   cfg.RateLimitBurst,
-	})
+	}, httpserver.WithScrapperMetrics(scrapperMetrics))
 
 	grpcServer, grpcListener, grpcErr := startScrapperGRPCServer(cfg.ScrapperGRPCAddr, linkRepo, chatRepo)
 	if grpcErr != nil {
@@ -127,21 +124,39 @@ func New(cfg *config.Config) (_ *App, err error) {
 	}
 
 	return &App{
-		db:               db,
-		closeBotNotifier: closeBotNotifier,
-		linkRepo:         linkRepo,
-		chatRepo:         chatRepo,
-		botNotifier:      botNotifier,
-		uc:               uc,
-		httpSrv:          httpSrv,
-		httpAddr:         cfg.ScrapperHTTPAddr,
-		grpcServer:       grpcServer,
-		grpcListener:     grpcListener,
-		scheduler:        scheduler,
-		outboxDispatcher: outboxDispatcher,
-		valkeyClient:     valkeyClient,
-		closeValkey:      closeValkey,
+		db:                  db,
+		closeBotNotifier:    closeBotNotifier,
+		linkRepo:            linkRepo,
+		chatRepo:            chatRepo,
+		botNotifier:         botNotifier,
+		uc:                  uc,
+		metrics:             scrapperMetrics,
+		metricsPushInterval: cfg.MetricsPushInterval,
+		httpSrv:             httpSrv,
+		httpAddr:            cfg.ScrapperHTTPAddr,
+		grpcServer:          grpcServer,
+		grpcListener:        grpcListener,
+		scheduler:           scheduler,
+		outboxDispatcher:    outboxDispatcher,
+		valkeyClient:        valkeyClient,
+		closeValkey:         closeValkey,
 	}, nil
+}
+
+func buildLinkUseCaseOptions(
+	cfg *config.Config,
+	scrapperMetrics *metrics.ScrapperMetrics,
+	valkeyClient *client.ValkeyClient,
+) []application.LinkUseCaseOption {
+	options := []application.LinkUseCaseOption{
+		application.WithCheckBatchSize(cfg.CheckBatchSize),
+		application.WithCheckWorkers(cfg.CheckWorkers),
+		application.WithMetrics(scrapperMetrics),
+	}
+	if valkeyClient != nil {
+		options = append(options, application.WithCache(valkeyClient))
+	}
+	return options
 }
 
 func (a *App) Run() error {
@@ -167,6 +182,9 @@ func (a *App) Run() error {
 				errCh <- fmt.Errorf("outbox dispatcher failed: %w", dispatchErr)
 			}
 		}()
+	}
+	if a.metrics != nil && a.metrics.HasPushGateway() {
+		go a.runMetricsPush(ctx)
 	}
 
 	select {
@@ -221,6 +239,29 @@ func (a *App) Close() {
 	if a.db != nil {
 		if closeErr := a.db.Close(); closeErr != nil {
 			slog.Warn("Failed to close postgres connection", slog.Any("error", closeErr))
+		}
+	}
+}
+
+func (a *App) runMetricsPush(ctx context.Context) {
+	if a.metrics == nil || a.metricsPushInterval <= 0 {
+		return
+	}
+
+	ticker := time.NewTicker(a.metricsPushInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			if pushErr := a.metrics.Push(context.Background()); pushErr != nil {
+				slog.Warn("Failed to push scrapper metrics on shutdown", slog.Any("error", pushErr))
+			}
+			return
+		case <-ticker.C:
+			if pushErr := a.metrics.Push(ctx); pushErr != nil {
+				slog.Warn("Failed to push scrapper metrics", slog.Any("error", pushErr))
+			}
 		}
 	}
 }

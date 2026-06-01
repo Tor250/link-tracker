@@ -1,0 +1,42 @@
+groups:
+  - name: link-tracker-alerts
+    rules:
+      - alert: ScrapperDown
+        expr: up{job="scrapper"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Scrapper metrics endpoint is unavailable
+
+      - alert: BotDown
+        expr: up{job="bot"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Bot metrics endpoint is unavailable
+
+      - alert: HighScrapperAPILatency
+        expr: histogram_quantile(0.95, sum(rate(request_duration_ms_total_bucket{scope="api"}[5m])) by (le)) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Scrapper API p95 latency is above 1 second
+
+      - alert: HighBotCommandLatency
+        expr: histogram_quantile(0.95, sum(rate(command_duration_ms_total_bucket{scope="bot"}[5m])) by (le)) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Bot command p95 latency is above 1 second
+
+      - alert: HighMemoryUsage
+        expr: process_resident_memory_bytes > 268435456
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Service memory usage is above 256 MiB

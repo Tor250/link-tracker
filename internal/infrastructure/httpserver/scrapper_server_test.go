@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"link-tracker/internal/domain"
 	"link-tracker/internal/infrastructure/httpserver"
+	"link-tracker/internal/infrastructure/metrics"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,6 +99,35 @@ func TestScrapperServer_AddLink_ReturnsJSON(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&payload))
 	require.Contains(t, payload, "link")
 	assert.Equal(t, "https://github.com/a/b", payload["link"].URL)
+}
+
+func TestScrapperServer_RecordsAPIRequestMetrics(t *testing.T) {
+	t.Parallel()
+	scrapperMetrics := metrics.NewScrapperMetrics("")
+	metricsSrv := httptest.NewServer(scrapperMetrics.Handler())
+	defer metricsSrv.Close()
+
+	srv := httpserver.NewScrapperServer(&mockScrapperAPI{
+		registerFn: func(_ context.Context, _ int64) error {
+			return nil
+		},
+	}, ":0", httpserver.RateLimiterConfig{}, httpserver.WithScrapperMetrics(scrapperMetrics))
+
+	req := httptest.NewRequest(http.MethodPost, "/tg-chat/1", nil)
+	req.Header.Set("X-Request-Source", "bot")
+	w := httptest.NewRecorder()
+
+	srv.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+
+	resp, err := http.Get(metricsSrv.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `api_requests_total{code="200",source="bot"} 1`)
 }
 
 func TestScrapperServer_RegisterChat_NotFound(t *testing.T) {

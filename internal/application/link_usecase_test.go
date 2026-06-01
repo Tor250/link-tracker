@@ -3,12 +3,16 @@ package application
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -118,6 +122,33 @@ func TestLinkUseCase_AddLink_Success(t *testing.T) {
 	assert.Equal(t, int64(1), link.ChatID)
 	chatRepo.AssertExpectations(t)
 	linkRepo.AssertExpectations(t)
+}
+
+func TestLinkUseCase_AddLink_UpdatesTrackedLinksMetric(t *testing.T) {
+	ctx := context.Background()
+	linkRepo := new(mockLinkRepo)
+	chatRepo := new(mockChatRepo)
+	scrapperMetrics := metrics.NewScrapperMetrics("")
+	metricsSrv := httptest.NewServer(scrapperMetrics.Handler())
+	defer metricsSrv.Close()
+
+	uc := NewLinkUseCase(linkRepo, chatRepo, nil, nil, nil, WithMetrics(scrapperMetrics))
+
+	chatRepo.On("Exists", ctx, int64(1)).Return(true, nil)
+	linkRepo.On("Add", ctx, mock.MatchedBy(func(l domain.Link) bool {
+		return l.URL == "https://github.com/a/b" && l.ChatID == 1 && !l.UpdatedAt.IsZero()
+	})).Return(nil)
+
+	_, err := uc.AddLink(ctx, 1, "https://github.com/a/b", []string{"go"})
+	require.NoError(t, err)
+
+	resp, err := http.Get(metricsSrv.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `links_on_track_total{tracked_source="github"} 1`)
 }
 
 func TestLinkUseCase_AddLink_InvalidChat(t *testing.T) {

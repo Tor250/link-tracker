@@ -18,6 +18,7 @@ type Config struct {
 
 	BotHTTPAddr          string
 	BotGRPCAddr          string
+	BotMetricsAddr       string
 	BotTransport         string
 	BotURL               string
 	ScrapperHTTPAddr     string
@@ -63,6 +64,8 @@ type Config struct {
 	ValkeyTTL                time.Duration
 	ValkeyEnabled            bool
 	ValkeyClientCacheEnabled bool
+	MetricsPushGatewayURL    string
+	MetricsPushInterval      time.Duration
 
 	// Resilience patterns configuration
 	HTTPTimeout        time.Duration
@@ -89,6 +92,7 @@ const (
 	defaultDatabaseURL              = "postgres://postgres:postgres@localhost:5432/link_tracker?sslmode=disable"
 	defaultBotHTTPAddr              = ":8081"
 	defaultBotGRPCAddr              = ":8091"
+	defaultBotMetricsAddr           = ":8011"
 	defaultBotURL                   = "http://localhost:8081"
 	defaultScrapperHTTPAddr         = ":8080"
 	defaultScrapperGRPCAddr         = ":8090"
@@ -127,6 +131,8 @@ const (
 	defaultValkeyTTL                = 5 * time.Minute
 	defaultValkeyEnabled            = true
 	defaultValkeyClientCacheEnabled = true
+	defaultMetricsPushGatewayURL    = ""
+	defaultMetricsPushInterval      = 15 * time.Second
 
 	// Resilience defaults
 	defaultHTTPTimeout        = 10 * time.Second
@@ -204,6 +210,7 @@ func load(requireToken bool) (*Config, error) {
 		os.Getenv("VALKEY_CLIENT_CACHE_ENABLED"),
 		defaultValkeyClientCacheEnabled,
 	)
+	metricsPushGatewayURL, metricsPushInterval := loadMetricsConfig()
 
 	httpTimeout := normalizeDurationSeconds(os.Getenv("HTTP_TIMEOUT_SECONDS"), defaultHTTPTimeout)
 	httpRetryAttempts := normalizePositiveInt(os.Getenv("HTTP_RETRY_ATTEMPTS"), int(defaultHTTPRetryAttempts))
@@ -231,6 +238,7 @@ func load(requireToken bool) (*Config, error) {
 		AccessType:               accessType,
 		BotHTTPAddr:              envOrDefault("BOT_HTTP_ADDR", defaultBotHTTPAddr),
 		BotGRPCAddr:              envOrDefault("BOT_GRPC_ADDR", defaultBotGRPCAddr),
+		BotMetricsAddr:           envOrDefault("BOT_METRICS_ADDR", defaultBotMetricsAddr),
 		BotTransport:             normalizeBotTransport(os.Getenv("BOT_TRANSPORT")),
 		BotURL:                   envOrDefault("BOT_URL", defaultBotURL),
 		ScrapperHTTPAddr:         envOrDefault("SCRAPPER_HTTP_ADDR", defaultScrapperHTTPAddr),
@@ -271,6 +279,8 @@ func load(requireToken bool) (*Config, error) {
 		ValkeyTTL:                valkeyTTL,
 		ValkeyEnabled:            valkeyEnabled,
 		ValkeyClientCacheEnabled: valkeyClientCacheEnabled,
+		MetricsPushGatewayURL:    metricsPushGatewayURL,
+		MetricsPushInterval:      metricsPushInterval,
 
 		HTTPTimeout:        httpTimeout,
 		HTTPRetryAttempts:  uint(httpRetryAttempts),
@@ -307,6 +317,12 @@ func NormalizeAccessType(raw string) string {
 	default:
 		return "sql"
 	}
+}
+
+func loadMetricsConfig() (string, time.Duration) {
+	metricsPushGatewayURL := envOrDefault("METRICS_PUSHGATEWAY_URL", defaultMetricsPushGatewayURL)
+	metricsPushInterval := normalizeDurationSeconds(os.Getenv("METRICS_PUSH_INTERVAL_SECONDS"), defaultMetricsPushInterval)
+	return metricsPushGatewayURL, metricsPushInterval
 }
 
 func normalizeTransport(raw string) string {

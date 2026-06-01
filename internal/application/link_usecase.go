@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 )
 
 type LinkUseCase struct {
@@ -21,6 +22,7 @@ type LinkUseCase struct {
 	bot      domain.BotNotifier
 	cache    domain.CacheClient
 	checkers []linkChecker
+	metrics  *metrics.ScrapperMetrics
 
 	checkBatchSize int
 	checkWorkers   int
@@ -32,6 +34,7 @@ type linkChecker interface {
 }
 
 const defaultCheckBatchSize = 100
+const defaultLinkCheckerCapacity = 2
 
 type LinkUseCaseOption func(*LinkUseCase)
 
@@ -54,6 +57,13 @@ func WithCheckWorkers(workers int) LinkUseCaseOption {
 func WithCache(cache domain.CacheClient) LinkUseCaseOption {
 	return func(uc *LinkUseCase) {
 		uc.cache = cache
+	}
+}
+
+// WithMetrics подключает бизнес-метрики Scrapper-сервиса.
+func WithMetrics(m *metrics.ScrapperMetrics) LinkUseCaseOption {
+	return func(uc *LinkUseCase) {
+		uc.metrics = m
 	}
 }
 
@@ -83,6 +93,9 @@ func NewLinkUseCase(
 }
 
 func (uc *LinkUseCase) RegisterChat(ctx context.Context, chatID int64) error {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "chat_register", startedAt)
+
 	if err := uc.chats.Add(ctx, chatID); err != nil {
 		return fmt.Errorf("add chat: %w", err)
 	}
@@ -90,6 +103,9 @@ func (uc *LinkUseCase) RegisterChat(ctx context.Context, chatID int64) error {
 }
 
 func (uc *LinkUseCase) UnregisterChat(ctx context.Context, chatID int64) error {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "chat_unregister", startedAt)
+
 	if err := uc.chats.Remove(ctx, chatID); err != nil {
 		return fmt.Errorf("remove chat: %w", err)
 	}
@@ -97,6 +113,9 @@ func (uc *LinkUseCase) UnregisterChat(ctx context.Context, chatID int64) error {
 }
 
 func (uc *LinkUseCase) AddLink(ctx context.Context, chatID int64, linkURL string, tags []string) (domain.Link, error) {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "link_add", startedAt)
+
 	normalizedURL := strings.TrimSpace(linkURL)
 	if normalizedURL == "" {
 		return domain.Link{}, domain.ErrInvalidLink
@@ -126,12 +145,16 @@ func (uc *LinkUseCase) AddLink(ctx context.Context, chatID int64, linkURL string
 		return domain.Link{}, fmt.Errorf("add link: %w", addErr)
 	}
 
+	uc.adjustLinksOnTrack(normalizedURL, 1)
 	uc.InvalidateChatCache(ctx, chatID)
 
 	return link, nil
 }
 
 func (uc *LinkUseCase) RemoveLink(ctx context.Context, chatID int64, linkURL string) error {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "link_remove", startedAt)
+
 	normalizedURL := strings.TrimSpace(linkURL)
 	if normalizedURL == "" {
 		return domain.ErrInvalidLink
@@ -152,12 +175,16 @@ func (uc *LinkUseCase) RemoveLink(ctx context.Context, chatID int64, linkURL str
 		return fmt.Errorf("remove link: %w", removeErr)
 	}
 
+	uc.adjustLinksOnTrack(normalizedURL, -1)
 	uc.InvalidateChatCache(ctx, chatID)
 
 	return nil
 }
 
 func (uc *LinkUseCase) ListLinks(ctx context.Context, chatID int64, tag *string) ([]domain.Link, error) {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "link_list", startedAt)
+
 	links, err := uc.links.List(ctx, chatID, tag)
 	if err != nil {
 		return nil, fmt.Errorf("list links: %w", err)
@@ -166,11 +193,14 @@ func (uc *LinkUseCase) ListLinks(ctx context.Context, chatID int64, tag *string)
 }
 
 func (uc *LinkUseCase) ListAllLinks(ctx context.Context, chatID int64) ([]domain.Link, error) {
+	startedAt := time.Now()
+
 	cacheKey := fmt.Sprintf("list:chat:%d", chatID)
 
 	if uc.cache != nil {
 		var links []domain.Link
 		if err := uc.cache.Get(ctx, cacheKey, &links); err == nil {
+			uc.observeDuration("cache", "link_list_all", startedAt)
 			return links, nil
 		}
 	}
@@ -185,6 +215,7 @@ func (uc *LinkUseCase) ListAllLinks(ctx context.Context, chatID int64) ([]domain
 			slog.Warn("Failed to cache links for chat", slog.Int64("chat_id", chatID), slog.Any("error", cacheErr))
 		}
 	}
+	uc.observeDuration("database", "link_list_all", startedAt)
 
 	return links, nil
 }
@@ -220,6 +251,9 @@ func (uc *LinkUseCase) Set(ctx context.Context, cacheKey string, result interfac
 }
 
 func (uc *LinkUseCase) CheckAllLinks(ctx context.Context) {
+	startedAt := time.Now()
+	defer uc.observeDuration("database", "check_all_links", startedAt)
+
 	batchSize := uc.checkBatchSize
 	if batchSize <= 0 {
 		batchSize = 1
@@ -331,6 +365,9 @@ func (uc *LinkUseCase) processBatchSequential(ctx context.Context, batch []domai
 }
 
 func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
+	startedAt := time.Now()
+	defer uc.observeDuration("external_source", metrics.TrackedSourceFromURL(link.URL), startedAt)
+
 	checker := uc.findChecker(link.URL)
 	if checker == nil {
 		slog.Debug("Unsupported URL type, skipping", slog.String("url", link.URL))
@@ -339,7 +376,7 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 
 	lastUpdated, notification, err := checker.Check(ctx, link)
 	if err != nil {
-		return err
+		return fmt.Errorf("check link: %w", err)
 	}
 
 	slog.Debug("Comparing timestamps",
@@ -387,6 +424,20 @@ func (uc *LinkUseCase) checkLink(ctx context.Context, link domain.Link) error {
 func useOutbox(bot domain.BotNotifier) bool {
 	deferredNotifier, ok := bot.(domain.DeferredBotNotifier)
 	return ok && deferredNotifier.Deferred()
+}
+
+func (uc *LinkUseCase) observeDuration(scope, scopeType string, startedAt time.Time) {
+	if uc == nil || uc.metrics == nil {
+		return
+	}
+	uc.metrics.ObserveDuration(scope, scopeType, time.Since(startedAt))
+}
+
+func (uc *LinkUseCase) adjustLinksOnTrack(linkURL string, delta float64) {
+	if uc == nil || uc.metrics == nil {
+		return
+	}
+	uc.metrics.AddLinksOnTrack(metrics.TrackedSourceFromURL(linkURL), delta)
 }
 
 func (uc *LinkUseCase) findChecker(linkURL string) linkChecker {
@@ -440,7 +491,7 @@ func parseStackOverflowID(s string) string {
 }
 
 func buildLinkCheckers(gh domain.GitHubClient, so domain.StackOverflowClient) []linkChecker {
-	checkers := make([]linkChecker, 0, 2)
+	checkers := make([]linkChecker, 0, defaultLinkCheckerCapacity)
 	if gh != nil {
 		checkers = append(checkers, githubLinkChecker{client: gh})
 	}

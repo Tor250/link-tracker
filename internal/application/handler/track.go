@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"link-tracker/internal/domain"
 )
@@ -20,9 +21,14 @@ func (h *Handler) HandleUserInput(ctx context.Context, chatID int64, text string
 	session := h.state.Get(chatID)
 
 	if text == "/cancel" {
+		startedAt := time.Now()
 		slog.Info("Dialog cancelled by user", slog.Int64("chat_id", chatID))
 		h.state.Delete(chatID)
-		return h.sendMessage(chatID, "Операция отменена")
+		if err := h.sendMessage(chatID, "Операция отменена"); err != nil {
+			return err
+		}
+		h.observeCommand("cancel", startedAt)
+		return nil
 	}
 
 	switch session.State {

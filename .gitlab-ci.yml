@@ -5,10 +5,9 @@ variables:
   GOLANG_IMAGE: golang:${GO_VERSION}-alpine
   GOPATH: "$CI_PROJECT_DIR/.go"
   GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
-  GITLAB_DOCKER_PROXY: gitlab.education.tbank.ru:443/backend-academy-go-2025/lecture-materials/dependency_proxy/containers
-  POSTGRES_IMAGE: "$GITLAB_DOCKER_PROXY/library/postgres:16-alpine"
-  VALKEY_IMAGE: "$GITLAB_DOCKER_PROXY/valkey/valkey:7.2-alpine"
-  KAFKA_TEST_IMAGE: "$GITLAB_DOCKER_PROXY/confluentinc/confluent-local:7.5.0"
+  POSTGRES_IMAGE: "docker.io/library/postgres:16-alpine"
+  VALKEY_IMAGE: "docker.io/valkey/valkey:7.2-alpine"
+  KAFKA_TEST_IMAGE: "docker.io/confluentinc/confluent-local:7.5.0"
 
 cache:
   paths:

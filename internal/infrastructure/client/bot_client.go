@@ -36,6 +36,7 @@ func (c *BotClient) Notify(ctx context.Context, update domain.LinkUpdate) error 
 		return fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(RequestSourceHeader, "scrapper")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

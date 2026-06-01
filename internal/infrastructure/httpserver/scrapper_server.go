@@ -11,12 +11,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/time/rate"
 
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 )
+
+const requestSourceHeader = "X-Request-Source"
 
 type ScrapperAPI interface {
 	RegisterChat(ctx context.Context, chatID int64) error
@@ -30,17 +34,30 @@ type ScrapperAPI interface {
 }
 
 type ScrapperServer struct {
-	api    ScrapperAPI
-	srv    *http.Server
-	router chi.Router
-
-	limiter *ipRateLimiter
+	api            ScrapperAPI
+	srv            *http.Server
+	router         chi.Router
+	limiter        *ipRateLimiter
+	metrics        *metrics.ScrapperMetrics
+	metricsHandler http.Handler
 }
 
 type RateLimiterConfig struct {
 	Enabled bool
 	Rate    float64
 	Burst   int
+}
+
+type ScrapperServerOption func(*ScrapperServer)
+
+// WithScrapperMetrics подключает endpoint /metrics и middleware для бизнес-метрик.
+func WithScrapperMetrics(m *metrics.ScrapperMetrics) ScrapperServerOption {
+	return func(s *ScrapperServer) {
+		s.metrics = m
+		if m != nil {
+			s.metricsHandler = m.Handler()
+		}
+	}
 }
 
 type ipRateLimiter struct {
@@ -50,13 +67,17 @@ type ipRateLimiter struct {
 	burst    int
 }
 
-func NewScrapperServer(api ScrapperAPI, addr string, cfg RateLimiterConfig) *ScrapperServer {
+func NewScrapperServer(api ScrapperAPI, addr string, cfg RateLimiterConfig, opts ...ScrapperServerOption) *ScrapperServer {
 	router := chi.NewRouter()
 	s := &ScrapperServer{
 		api:    api,
 		srv:    &http.Server{Addr: addr, Handler: router},
 		router: router,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	router.Use(s.metricsMiddleware)
 	if cfg.Enabled && cfg.Rate > 0 && cfg.Burst > 0 {
 		s.limiter = &ipRateLimiter{
 			limiters: make(map[string]*rate.Limiter),
@@ -71,6 +92,11 @@ func NewScrapperServer(api ScrapperAPI, addr string, cfg RateLimiterConfig) *Scr
 	router.Delete("/links", s.HandleRemoveLink)
 	router.Get("/links", s.HandleListLinks)
 	router.Get("/list", s.HandleListAllLinks)
+	if s.metricsHandler != nil {
+		router.Get("/metrics", func(w http.ResponseWriter, r *http.Request) {
+			s.metricsHandler.ServeHTTP(w, r)
+		})
+	}
 	return s
 }
 
@@ -217,6 +243,22 @@ func (s *ScrapperServer) HandleListAllLinks(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, links)
 }
 
+func (s *ScrapperServer) metricsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.metrics == nil || r.URL.Path == "/metrics" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		startedAt := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(recorder, r)
+
+		source := strings.TrimSpace(r.Header.Get(requestSourceHeader))
+		s.metrics.ObserveAPIRequest(source, recorder.status, time.Since(startedAt))
+	})
+}
+
 func parseChatID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	idStr := chi.URLParam(r, "id")
 	chatID, err := strconv.ParseInt(idStr, 10, 64)
@@ -290,4 +332,14 @@ func clientIP(r *http.Request) string {
 		return host
 	}
 	return strings.TrimSpace(r.RemoteAddr)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
 }

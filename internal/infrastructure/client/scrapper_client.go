@@ -12,6 +12,8 @@ import (
 	"link-tracker/internal/domain"
 )
 
+const RequestSourceHeader = "X-Request-Source"
+
 type ScrapperHTTPClient struct {
 	httpClient *http.Client
 	baseURL    string
@@ -33,6 +35,7 @@ func (c *ScrapperHTTPClient) RegisterChat(ctx context.Context, chatID int64) err
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
+	req.Header.Set(RequestSourceHeader, "bot")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -79,6 +82,7 @@ func (c *ScrapperHTTPClient) ListLinksContext(ctx context.Context, chatID int64,
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
+	req.Header.Set(RequestSourceHeader, "bot")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -112,6 +116,7 @@ func (c *ScrapperHTTPClient) postWithConflictContext(ctx context.Context, path s
 		return fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(RequestSourceHeader, "bot")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -144,6 +149,7 @@ func (c *ScrapperHTTPClient) deleteContext(ctx context.Context, path string, bod
 		return fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(RequestSourceHeader, "bot")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

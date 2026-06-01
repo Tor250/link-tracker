@@ -1,0 +1,9 @@
+sum(api_requests_total)
+sum(command_requests_total)
+sum(sent_notification_total)
+sum(links_on_track_total{tracked_source="github"})
+histogram_quantile(0.95, sum(rate(request_duration_ms_total_bucket{scope="api"}[5m])) by (le))
+histogram_quantile(0.95, sum(rate(command_duration_ms_total_bucket{scope="bot"}[5m])) by (le))
+up{job="scrapper"}
+up{job="bot"}
+process_resident_memory_bytes

@@ -24,6 +24,7 @@ import (
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/httpserver"
 	kafkainfra "link-tracker/internal/infrastructure/kafka"
+	"link-tracker/internal/infrastructure/metrics"
 	pginfra "link-tracker/internal/infrastructure/postgres"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"
@@ -40,6 +41,10 @@ type App struct {
 	rawBot              *tgbotapi.BotAPI
 	messageSender       telegram.BotAPI
 	dispatcher          *handler.Dispatcher
+	metrics             *metrics.BotMetrics
+	metricsPushInterval time.Duration
+	metricsSrv          *http.Server
+	metricsAddr         string
 	httpSrv             *httpserver.Server
 	httpAddr            string
 	grpcServer          *grpc.Server
@@ -64,6 +69,8 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("run migrations: %w", migrateErr)
 	}
 
+	botMetrics := metrics.NewBotMetrics(cfg.MetricsPushGatewayURL)
+
 	userRepo, repoErr := repository.NewPostgresUserRepo(db, cfg.AccessType)
 	if repoErr != nil {
 		return nil, fmt.Errorf("create user repository: %w", repoErr)
@@ -86,9 +93,16 @@ func New(cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize scrapper client: %w", clientErr)
 	}
 
-	dispatcher := newBotDispatcher(userRepo, bot, scrapperClient)
+	dispatcher := newBotDispatcher(userRepo, bot, scrapperClient, botMetrics)
 
-	httpSrv := httpserver.NewServer(bot, cfg.BotHTTPAddr)
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", botMetrics.Handler())
+	metricsSrv := &http.Server{Addr: cfg.BotMetricsAddr, Handler: metricsMux}
+	httpSrv := httpserver.NewServer(
+		bot,
+		cfg.BotHTTPAddr,
+		httpserver.WithBotMetrics(botMetrics),
+	)
 	grpcServer, grpcListener, grpcErr := startBotGRPCServer(cfg.BotGRPCAddr, bot)
 	if grpcErr != nil {
 		_ = closeScrapperClient()
@@ -111,6 +125,10 @@ func New(cfg *config.Config) (_ *App, err error) {
 		rawBot:              tgBot,
 		messageSender:       bot,
 		dispatcher:          dispatcher,
+		metrics:             botMetrics,
+		metricsPushInterval: cfg.MetricsPushInterval,
+		metricsSrv:          metricsSrv,
+		metricsAddr:         cfg.BotMetricsAddr,
 		httpSrv:             httpSrv,
 		httpAddr:            cfg.BotHTTPAddr,
 		grpcServer:          grpcServer,
@@ -125,6 +143,7 @@ func (a *App) Run() error {
 	errCh := make(chan error, 1)
 
 	go serveBotHTTP(a.httpSrv, a.httpAddr)
+	go serveBotMetrics(a.metricsSrv, a.metricsAddr)
 	go serveBotGRPC(a.grpcServer, a.grpcListener, a.grpcAddr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -136,6 +155,9 @@ func (a *App) Run() error {
 				errCh <- err
 			}
 		}()
+	}
+	if a.metrics != nil && a.metrics.HasPushGateway() {
+		go a.runMetricsPush(ctx)
 	}
 
 	slog.Info("Bot started, listening for updates")
@@ -184,10 +206,40 @@ func (a *App) Close() {
 	}
 }
 
+func (a *App) runMetricsPush(ctx context.Context) {
+	if a.metrics == nil || a.metricsPushInterval <= 0 {
+		return
+	}
+
+	ticker := time.NewTicker(a.metricsPushInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			if pushErr := a.metrics.Push(context.Background()); pushErr != nil {
+				slog.Warn("Failed to push bot metrics on shutdown", slog.Any("error", pushErr))
+			}
+			return
+		case <-ticker.C:
+			if pushErr := a.metrics.Push(ctx); pushErr != nil {
+				slog.Warn("Failed to push bot metrics", slog.Any("error", pushErr))
+			}
+		}
+	}
+}
+
 func (a *App) shutdown() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	if shutdownErr := a.httpSrv.Shutdown(shutdownCtx); shutdownErr != nil {
 		slog.Warn("Failed to shutdown HTTP server", slog.Any("error", shutdownErr))
+	}
+	if a.metricsSrv != nil {
+		metricsShutdownCtx, metricsCancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		if shutdownErr := a.metricsSrv.Shutdown(metricsShutdownCtx); shutdownErr != nil {
+			slog.Warn("Failed to shutdown metrics HTTP server", slog.Any("error", shutdownErr))
+		}
+		metricsCancel()
 	}
 	cancel()
 
@@ -201,6 +253,16 @@ func serveBotHTTP(httpSrv *httpserver.Server, addr string) {
 	slog.Info("Bot HTTP server starting", slog.String("addr", addr))
 	if startErr := httpSrv.Start(addr); startErr != nil && !errors.Is(startErr, http.ErrServerClosed) {
 		slog.Error("Bot HTTP server failed", slog.Any("error", startErr))
+	}
+}
+
+func serveBotMetrics(metricsSrv *http.Server, addr string) {
+	if metricsSrv == nil {
+		return
+	}
+	slog.Info("Bot metrics server starting", slog.String("addr", addr))
+	if startErr := metricsSrv.ListenAndServe(); startErr != nil && !errors.Is(startErr, http.ErrServerClosed) {
+		slog.Error("Bot metrics server failed", slog.Any("error", startErr))
 	}
 }
 
@@ -237,9 +299,9 @@ func stopGRPCServer(server *grpc.Server) {
 	}
 }
 
-func newBotDispatcher(userRepo domain.UserRepository, bot telegram.BotAPI, scrapperClient handler.ScrapperClient) *handler.Dispatcher {
+func newBotDispatcher(userRepo domain.UserRepository, bot telegram.BotAPI, scrapperClient handler.ScrapperClient, botMetrics *metrics.BotMetrics) *handler.Dispatcher {
 	state := handler.NewInMemoryState()
-	commandHandler := handler.NewHandler(bot, state, scrapperClient)
+	commandHandler := handler.NewHandler(bot, state, scrapperClient, handler.WithMetrics(botMetrics))
 	return handler.NewDispatcher(userRepo, commandHandler)
 }
 

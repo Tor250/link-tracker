@@ -2,10 +2,14 @@ package handler_test
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"link-tracker/internal/application/handler"
 	"link-tracker/internal/domain"
+	"link-tracker/internal/infrastructure/metrics"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"
 
@@ -208,4 +212,29 @@ func TestStateMachine_FullTrackFlow(t *testing.T) {
 	mockScrapper.AssertExpectations(t)
 	require.GreaterOrEqual(t, len(mockTG.SentMessages), 3)
 	assert.Contains(t, mockTG.SentMessages[len(mockTG.SentMessages)-1].Text, "добавлена")
+}
+
+func TestDispatcher_StartCommand_RecordsMetrics(t *testing.T) {
+	t.Parallel()
+	userRepo := repository.NewInMemoryUserRepo()
+	state := handler.NewInMemoryState()
+	mockTG := &MockBot{}
+	mockScrapper := &mockScrapperClient{}
+	botMetrics := metrics.NewBotMetrics("")
+	metricsSrv := httptest.NewServer(botMetrics.Handler())
+	defer metricsSrv.Close()
+
+	h := handler.NewHandler(mockTG, state, mockScrapper, handler.WithMetrics(botMetrics))
+	dispatcher := handler.NewDispatcher(userRepo, h)
+
+	ctx := context.Background()
+	dispatcher.Handle(ctx, mockTG, testMessage("/start"))
+
+	resp, err := http.Get(metricsSrv.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `command_requests_total{command="start"} 1`)
 }
