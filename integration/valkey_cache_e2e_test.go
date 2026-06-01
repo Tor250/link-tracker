@@ -125,7 +125,7 @@ func startValkeyCluster(ctx context.Context, t *testing.T, networkName string) s
 	for i := range 3 {
 		nodeName := fmt.Sprintf("valkey-%d", i+1)
 		req := testcontainers.ContainerRequest{
-			Image:    "valkey/valkey:7.2-alpine",
+			Image:    "docker.io/valkey/valkey:7.2-alpine",
 			Networks: []string{networkName},
 			NetworkAliases: map[string][]string{
 				networkName: {nodeName},
