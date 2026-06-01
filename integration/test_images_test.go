@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	defaultKafkaImage  = "confluentinc/confluent-local:7.5.0"
-	defaultValkeyImage = "valkey/valkey:7.2-alpine"
+	defaultKafkaImage  = "docker.io/confluentinc/confluent-local:7.5.0"
+	defaultValkeyImage = "docker.io/valkey/valkey:7.2-alpine"
 )
 
 func imageFromEnv(key, fallback string) string {
