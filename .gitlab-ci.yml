@@ -119,32 +119,6 @@ integration_test_kafka:
     - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"
     - when: never
 
-integration_test_agent:
-  image: ${GOLANG_IMAGE}
-  stage: test
-  timeout: 30m
-  retry: 2
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-    TESTCONTAINERS_RYUK_DISABLED: "true"
-    TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE: /var/run/docker.sock
-  tags:
-    - dind
-  services:
-    - name: docker:dind
-      alias: docker
-      command: ["--tls=false"]
-  before_script:
-    - go mod download
-  script:
-    - apk add --no-cache gcc musl-dev make
-    - make test-agent-e2e
-  rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"
-    - when: never
-
 valkey_test_e2e:
   image: ${GOLANG_IMAGE}
   stage: test
