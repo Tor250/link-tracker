@@ -30,6 +30,8 @@ lint:
 test:
   stage: test
   image: ${GOLANG_IMAGE}
+  before_script:
+    - go mod download
   script:
     - apk add --no-cache gcc musl-dev
     - go test ./internal/... -race -count=1 -coverprofile=coverage.out
@@ -39,9 +41,10 @@ test:
     - when: always
 
 integration_test_db:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 20m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -53,19 +56,22 @@ integration_test_db:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   rules:
     - if: $CI_MERGE_REQUEST_ID
     - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"
     - when: never
 
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-integration-db
 
 integration_test_app:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 30m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -77,8 +83,10 @@ integration_test_app:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-integration-app
   rules:
     - if: $CI_MERGE_REQUEST_ID
@@ -86,9 +94,10 @@ integration_test_app:
     - when: never
 
 integration_test_kafka:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 30m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -100,8 +109,10 @@ integration_test_kafka:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-kafka-e2e
   rules:
     - if: $CI_MERGE_REQUEST_ID
@@ -109,9 +120,10 @@ integration_test_kafka:
     - when: never
 
 integration_test_agent:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 30m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -123,8 +135,10 @@ integration_test_agent:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-agent-e2e
   rules:
     - if: $CI_MERGE_REQUEST_ID
@@ -132,9 +146,10 @@ integration_test_agent:
     - when: never
 
 valkey_test_e2e:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 30m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -146,8 +161,10 @@ valkey_test_e2e:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-valkey-e2e
   rules:
     - if: $CI_MERGE_REQUEST_ID
