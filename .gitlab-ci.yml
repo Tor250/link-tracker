@@ -4,11 +4,13 @@ variables:
   GO_LINTER_VERSION: "v2.10"
   GOLANG_IMAGE: golang:${GO_VERSION}-alpine
   GOPATH: "$CI_PROJECT_DIR/.go"
+  GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
   GITLAB_DOCKER_PROXY: gitlab.education.tbank.ru:443/backend-academy-go-2025/lecture-materials/dependency_proxy/containers
 
 cache:
   paths:
     - .go/pkg/mod/
+    - .cache/go-build/
 
 stages:
   - lint
@@ -26,6 +28,8 @@ lint:
 test:
   stage: test
   image: ${GOLANG_IMAGE}
+  before_script:
+    - go mod download
   script:
     - apk add --no-cache gcc musl-dev
     - go test ./internal/... ./cmd/... -race -count=1 -coverprofile=coverage.out
@@ -35,9 +39,10 @@ test:
     - when: always
 
 integration_test_db:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 20m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -49,19 +54,22 @@ integration_test_db:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   rules:
     - if: $CI_MERGE_REQUEST_ID
     - if: "$CI_COMMIT_BRANCH =~ /^(master|main)$/"
     - when: never
 
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-integration-db
 
 integration_test_e2e:
-  image: docker
+  image: ${GOLANG_IMAGE}
   stage: test
   timeout: 20m
+  retry: 2
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -73,8 +81,10 @@ integration_test_e2e:
     - name: docker:dind
       alias: docker
       command: ["--tls=false"]
+  before_script:
+    - go mod download
   script:
-    - apk add --no-cache go gcc musl-dev make
+    - apk add --no-cache gcc musl-dev make
     - make test-integration
   rules:
     - if: $CI_MERGE_REQUEST_ID
