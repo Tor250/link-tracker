@@ -24,7 +24,7 @@ import (
 	grpcinfra "link-tracker/internal/infrastructure/grpc"
 	"link-tracker/internal/infrastructure/httpserver"
 	kafkainfra "link-tracker/internal/infrastructure/kafka"
-	"link-tracker/internal/infrastructure/metrics"
+	metrics "link-tracker/internal/infrastructure/metrics"
 	pginfra "link-tracker/internal/infrastructure/postgres"
 	"link-tracker/internal/infrastructure/repository"
 	"link-tracker/internal/infrastructure/telegram"

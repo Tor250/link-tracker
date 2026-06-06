@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/metrics"
+	metrics "link-tracker/internal/infrastructure/metrics"
 	"link-tracker/internal/infrastructure/telegram"
 )
 

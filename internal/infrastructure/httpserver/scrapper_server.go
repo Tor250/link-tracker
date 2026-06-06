@@ -17,7 +17,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/metrics"
+	metrics "link-tracker/internal/infrastructure/metrics"
 )
 
 const requestSourceHeader = "X-Request-Source"

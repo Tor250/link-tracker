@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/metrics"
+	metrics "link-tracker/internal/infrastructure/metrics"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"

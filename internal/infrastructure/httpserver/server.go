@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"link-tracker/internal/domain"
-	"link-tracker/internal/infrastructure/metrics"
+	metrics "link-tracker/internal/infrastructure/metrics"
 )
 
 const (
@@ -22,10 +22,10 @@ type TelegramSender interface {
 }
 
 type Server struct {
-	sender         TelegramSender
-	srv            *http.Server
-	mux            *http.ServeMux
-	metrics        *metrics.BotMetrics
+	sender  TelegramSender
+	srv     *http.Server
+	mux     *http.ServeMux
+	metrics *metrics.BotMetrics
 }
 
 type ServerOption func(*Server)
